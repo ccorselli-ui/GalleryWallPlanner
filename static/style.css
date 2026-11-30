@@ -98,6 +98,17 @@ html.no-right .side-right{display:none}
 .row4 .num{min-width:0;width:100%}
 .zones li.zrow{display:block}
 .zrow-h{display:flex;justify-content:space-between;margin-bottom:6px}
+.arow .zrow-h{align-items:center;gap:8px}.aname{flex:1;min-width:0;height:26px}
+.arow .note{margin:0 0 6px}.arow.locked .num,.arow.locked .sel{opacity:.6}
+.btn-grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.hooks{display:grid;gap:8px;margin:4px 0 8px}.hooks .seg{grid-template-columns:repeat(3,1fr)}
+.hookfig{width:100%;max-width:260px;height:auto;display:block;justify-self:center}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.hf-frame{fill:var(--panel-2);stroke:var(--text-2);stroke-width:1.5}
+.hf-dim{fill:none;stroke:var(--accent);stroke-width:1}
+.hf-t{font-size:10px;font-weight:600;fill:var(--accent)}
+.hf-cap{font-size:9px;fill:var(--muted)}
+.hf-hook{fill:var(--red);stroke:var(--panel);stroke-width:1}
 .menubar{display:flex;align-items:center;gap:1px;margin-left:6px}
 .mb{position:relative}
 .mb>summary{list-style:none;cursor:pointer;padding:5px 9px;border-radius:var(--r);font-size:13px;color:var(--muted);user-select:none}
@@ -120,6 +131,12 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--b
 .zb:hover,.zb:focus-visible{border-style:solid;outline:none}
 .lgrip{position:absolute;transform:translate(-50%,-50%);padding:1px 7px;font-size:10.5px;font-weight:600;border-radius:9px;border:1px solid var(--accent-2);background:var(--panel);color:var(--accent-2);cursor:ns-resize;white-space:nowrap;z-index:3;line-height:16px;touch-action:none}
 .lgrip.lg-v{cursor:ew-resize}
+.area{fill:var(--accent-soft);stroke:var(--accent-2);stroke-width:1.2;stroke-dasharray:6 4}
+.area.locked{fill:none;stroke:var(--muted);stroke-dasharray:2 3}
+.ab{position:absolute;display:flex;align-items:center;gap:3px;padding:1px 7px;font-size:10.5px;font-weight:600;border-radius:0 0 6px 0;border:1px solid var(--accent-2);border-width:0 1px 1px 0;background:var(--accent-2);color:#fff;cursor:move;white-space:nowrap;z-index:3;line-height:16px;touch-action:none}
+.ab svg{width:11px;height:11px}
+.ab.locked{background:var(--panel-3);color:var(--text-2);border-color:var(--border-2);cursor:default}
+.ab:hover:not(.locked),.ab:focus-visible{background:var(--accent);outline:none}
 .lgrip:hover,.lgrip:focus-visible{background:var(--accent-2);color:#fff;outline:none}
 .plot .corner{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:2 3}
 .plot .cornerlbl{font:600 10px var(--sans);fill:var(--muted)}
@@ -183,7 +200,7 @@ kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--b
 #lp-canvas:focus{outline:none}
 .lp-stage{position:relative;touch-action:none;user-select:none;-webkit-user-select:none;margin:0 auto;max-width:100%}
 .lp-stage>svg{width:100%;height:auto}
-.lp-stage svg.lp-marks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.lp-stage svg.lp-marks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
 .frb{position:absolute;border:1.5px solid var(--frame-line);background:var(--frame);padding:0;cursor:grab;overflow:hidden;border-radius:1px;container-type:size;box-shadow:0 1px 3px rgba(0,0,0,.35)}
 .frb:active{cursor:grabbing}
 .frb.sel{border:2px solid var(--accent);box-shadow:0 0 0 3px var(--accent-soft),0 1px 3px rgba(0,0,0,.35);z-index:2}
@@ -469,7 +486,7 @@ svg text.zl{font:600 10px var(--sans);fill:var(--red)}
 .flow-s:hover{border-color:var(--accent)}
 .flow-s.on{border-color:var(--accent);background:var(--accent-soft)}
 .flow-s.on b{background:var(--accent);border-color:var(--accent);color:#fff}
-.flow-body[data-active="1"] [data-st]:not([data-st="1"]),.flow-body[data-active="2"] [data-st]:not([data-st="2"]),.flow-body[data-active="3"] [data-st]:not([data-st="3"]),.flow-body[data-active="4"] [data-st]:not([data-st="4"]){display:none}
+.flow-body[data-active="1"] [data-st]:not([data-st="1"]),.flow-body[data-active="2"] [data-st]:not([data-st="2"]),.flow-body[data-active="3"] [data-st]:not([data-st="3"]){display:none}
 .flow-next{display:flex;gap:8px;justify-content:space-between;padding:14px}
 .flow-next .btn{flex:1}
 .frames{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}

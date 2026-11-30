@@ -52,6 +52,11 @@ Treat a landing as a break in the baseline. Run the rising sequence up to the la
 - Measure rise and run again for the second flight
 - Winders and turns rarely suit one continuous line
 
+@section Plan the flight in segments
+A long flight is easier to plan a piece at a time. In the Layout step, choose whether the plan starts at the bottom or the top of the stairs and how many segments you want, then split the flight. Segment 1 is where you start; the frames are shared out over the segments in list order, and you can move a frame to another segment in the inspector.
+
+Each segment has its own Auto fit, which fills it along the stairs. Fit the first segment, lock it when you like it, and carry on to the next: a locked segment's frames never move again.
+
 @section Working safely on the stairs
 Marking a stair wall means standing on an uneven surface with both hands busy, and that is the real risk in this project. Use a platform or ladder made for stairs with adjustable legs, set it up the way its maker describes, and never stand on a tread nosing. Move the equipment instead of leaning sideways, work with a helper, and keep the flight clear of tools and offcuts between marks.
 - Ladder feet fully on the tread, never on the nosing

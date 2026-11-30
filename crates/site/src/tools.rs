@@ -18,9 +18,6 @@ pub fn icon_print() -> String {
 pub fn icon_copy() -> String {
     ico("<rect x=\"5.5\" y=\"5.5\" width=\"8\" height=\"8\" rx=\"1\"/><path d=\"M10.5 5.5v-3h-8v8h3\"/>")
 }
-pub fn icon_link() -> String {
-    ico("<path d=\"M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1\"/>")
-}
 pub fn icon_photo() -> String {
     ico("<rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1\"/><path d=\"M2.5 11l3.5-3.5 3 3 2-2 2.5 2.5\"/><circle cx=\"10.5\" cy=\"6\" r=\"1\"/>")
 }
@@ -49,7 +46,7 @@ fn sec_in(step: u8, title: &str, body: &str) -> String {
 }
 
 /// The planning steps, KiCad style: each one shows only its own tools.
-const STEPS: [(&str, &str); 4] = [("Wall", "Size, stairs and rail"), ("Keep-out", "Zones and upper limit"), ("Pictures", "Frames to hang"), ("Layout", "Arrange and check")];
+const STEPS: [(&str, &str); 3] = [("Wall", "Size, keep-out zones and upper limit"), ("Pictures", "Frames to hang"), ("Layout", "Arrange and check")];
 
 fn flow_nav() -> String {
     let mut o = String::from("<nav class=\"flow\" aria-label=\"Planning steps\"><ol>");
@@ -212,7 +209,7 @@ pub fn templates(printnote: &str) -> Parts {
              <div class=\"tiles\"><div class=\"tile\"><p>Outside width</p><div id=\"tp-{id}-w\">{}</div></div><div class=\"tile\"><p>Outside height</p><div id=\"tp-{id}-h\">{}</div></div></div>\
              <p class=\"best\"><b>Best for</b><span>{}</span></p></div>\
              <div class=\"tpc-prev\"><div id=\"tp-{id}-svg\">{}</div><p class=\"note\" id=\"tp-{id}-cap\">{}</p></div></div>\
-             <div class=\"tpc-bot\"><p class=\"note\" id=\"tp-{id}-sizes\">{}</p><div class=\"btn-row\"><a class=\"btn primary\" href=\"/layout-planner#t={id}\">Open in planner</a><button type=\"button\" class=\"btn\" data-cmd=\"share\" data-arg=\"{id}\">{}Copy share link</button><a class=\"btn ghost\" href=\"{guide}\">Related guide</a></div></div></article>",
+             <div class=\"tpc-bot\"><p class=\"note\" id=\"tp-{id}-sizes\">{}</p><div class=\"btn-row\"><a class=\"btn primary\" href=\"/layout-planner#t={id}\">Open in planner</a><a class=\"btn ghost\" href=\"{guide}\">Related guide</a></div></div></article>",
             t.frames.len(),
             esc(t.name),
             esc(t.blurb),
@@ -222,7 +219,6 @@ pub fn templates(printnote: &str) -> Parts {
             o.get(&format!("tp-{id}-svg")),
             o.get(&format!("tp-{id}-cap")),
             o.get(&format!("tp-{id}-sizes")),
-            icon_link()
         );
     }
     center.push_str("</div></div>");
@@ -294,6 +290,22 @@ pub fn planner(scene: &str) -> Parts {
         if stair { format!("Centre above the stairs ({u})") } else { format!("Centre height ({u})") },
         icon_magic()
     );
+    let segments = if stair {
+        "<div class=\"row2\"><label class=\"fld\"><span>Plan starts at</span><select class=\"sel\" id=\"ar-start\"><option value=\"bottom\">the bottom of the stairs</option><option value=\"top\">the top of the stairs</option></select></label>\
+         <label class=\"fld\"><span>Segments</span><input class=\"num\" inputmode=\"numeric\" id=\"ar-n\" value=\"3\"></label></div>\
+         <button type=\"button\" class=\"btn wide\" data-cmd=\"segments\">Split the flight into segments</button>\
+         <p class=\"note\">Segment 1 is where the plan starts. The frames are shared out over the segments in list order; move one with its Fill area field in the inspector.</p>"
+    } else {
+        ""
+    };
+    let areas = format!(
+        "{segments}<div class=\"btn-grid\"><button type=\"button\" class=\"btn\" data-cmd=\"addarea\" title=\"A new area, around the selected frames if any\">Add area</button><button type=\"button\" class=\"btn\" data-cmd=\"sharearea\" title=\"Share the frames of unlocked areas out again, in list order\">Share frames out</button></div>\
+         <ul class=\"zones\" id=\"lp-areas\">{}</ul>\
+         <button type=\"button\" class=\"btn primary wide\" data-cmd=\"areafitall\">{}Fit all areas</button>\
+         <p class=\"note\">An area is a part of the wall with its own frames and its own Auto fit, which fills it as far as the frames allow. Lock an area once you like it: its frames stay put while you work on the rest. The main Auto fit only moves frames that are in no area.</p>",
+        o.get("lp-areas"),
+        icon_magic()
+    );
     let project = format!(
         "<div class=\"btn-grid\"><button type=\"button\" class=\"btn\" data-cmd=\"save\">{}Save</button><button type=\"button\" class=\"btn\" data-cmd=\"load\">{}Load</button>\
          <button type=\"button\" class=\"btn\" data-cmd=\"file\">{}Project file</button><input type=\"file\" class=\"vh\" tabindex=\"-1\" aria-label=\"Project file to import\" id=\"lp-importfile\" accept=\".json,application/json\"><button type=\"button\" class=\"btn\" data-cmd=\"import\">Import</button>\
@@ -360,30 +372,29 @@ pub fn planner(scene: &str) -> Parts {
         left.push_str(&sec_in(1, "Rise, run &amp; direction", &stairs));
         left.push_str(&sec_in(1, "Wall segments &amp; turns", &format!("<div id=\"sc-walls\" class=\"stack\">{}</div>", o.get("sc-walls"))));
         left.push_str(&sec_in(1, "Handrail", &rail));
+        left.push_str(&sec_in(1, "No-go zones", &zones));
+        left.push_str(&sec_in(1, "Upper limit", &limit));
         left.push_str(&flow_next(1));
-        left.push_str(&sec_in(2, "No-go zones", &zones));
-        left.push_str(&sec_in(2, "Upper limit", &limit));
-        left.push_str(&flow_next(2));
-        left.push_str(&sec_in(3, "Add pictures", &add));
-        left.push_str(&sec_in(3, "Pictures on the wall", &frames_list));
+        left.push_str(&sec_in(2, "Add pictures", &add));
+        left.push_str(&sec_in(2, "Pictures on the wall", &frames_list));
         left.push_str("<div id=\"lp-tpls\" hidden></div>");
-        left.push_str(&flow_next(3));
-        left.push_str(&sec_in(4, "Arrange frames", &arrange));
+        left.push_str(&flow_next(2));
+        left.push_str(&sec_in(3, "Arrange frames", &arrange));
     } else {
         left.push_str(&sec_in(1, "Wall", &wall));
+        left.push_str(&sec_in(1, "No-go zones", &zones));
+        left.push_str(&sec_in(1, "Upper limit", &limit));
         left.push_str(&flow_next(1));
-        left.push_str(&sec_in(2, "No-go zones", &zones));
-        left.push_str(&sec_in(2, "Upper limit", &limit));
+        left.push_str(&sec_in(2, "Add pictures", &add));
+        left.push_str(&sec_in(2, "Start from a template", &format!("<div id=\"lp-tpls\" class=\"tpl-list\">{}</div>", o.get("lp-tpls"))));
+        left.push_str(&sec_in(2, "Pictures on the wall", &frames_list));
         left.push_str(&flow_next(2));
-        left.push_str(&sec_in(3, "Add pictures", &add));
-        left.push_str(&sec_in(3, "Start from a template", &format!("<div id=\"lp-tpls\" class=\"tpl-list\">{}</div>", o.get("lp-tpls"))));
-        left.push_str(&sec_in(3, "Pictures on the wall", &frames_list));
-        left.push_str(&flow_next(3));
     }
-    left.push_str(&sec_in(4, "Auto fit", &autofit));
-    left.push_str(&sec_in(4, "Selection &amp; groups", groups));
-    left.push_str(&sec_in(4, "Guide lines", &lines));
-    left.push_str(&flow_next(4));
+    left.push_str(&sec_in(3, "Auto fit", &autofit));
+    left.push_str(&sec_in(3, "Fill areas", &areas));
+    left.push_str(&sec_in(3, "Selection &amp; groups", groups));
+    left.push_str(&sec_in(3, "Guide lines", &lines));
+    left.push_str(&flow_next(3));
     let _ = &project;
     let left = format!("<div class=\"flow-body\" data-active=\"1\">{left}</div>");
 
@@ -443,8 +454,7 @@ pub fn planner(scene: &str) -> Parts {
         }
     );
     let actions = format!(
-        "<button type=\"button\" class=\"btn sm hide-s\" data-cmd=\"share\">{}Share</button><button type=\"button\" class=\"btn sm hide-s\" data-cmd=\"nail\">{}Print template</button><button type=\"button\" class=\"btn primary sm\" data-cmd=\"prepare\">Prepare to hang</button>",
-        icon_link(),
+        "<button type=\"button\" class=\"btn sm hide-s\" data-cmd=\"nail\">{}Print template</button><button type=\"button\" class=\"btn primary sm\" data-cmd=\"prepare\">Prepare to hang</button>",
         icon_print()
     );
     Parts { tool: "plan", left_title: if stair { "Staircase wall" } else { "Wall & pieces" }, left, center, right, actions, status: format!("<div id=\"lp-status\" aria-live=\"polite\">{}</div>", o.get("lp-status")) }

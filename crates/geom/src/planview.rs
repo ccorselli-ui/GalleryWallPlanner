@@ -1,7 +1,7 @@
 //! Drawing and HTML for the layout planner.
 
 use crate::fmt::{input_val, len_html, len_text, unit_word};
-use crate::plan::{size_label_u, Plan, HW_NAMES};
+use crate::plan::{size_label_u, Frame, Plan};
 use crate::svg::Plot;
 use crate::{esc, tpl};
 use std::fmt::Write;
@@ -85,6 +85,31 @@ impl Plan {
                 pxp(z.w * s),
                 pyp(z.h * s),
                 esc(&z.kind)
+            );
+        }
+        // fill areas: a dashed outline and a tab to drag it by
+        for a in &self.areas {
+            let _ = write!(
+                o,
+                "<rect class=\"area{}\" x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"2\" fill=\"none\" stroke=\"#4c8bf5\" stroke-dasharray=\"6 4\"/>",
+                if a.locked { " locked" } else { "" },
+                pl.x(a.x),
+                pl.y(a.y + a.h),
+                a.w * s,
+                a.h * s
+            );
+            let n = self.frames.iter().filter(|f| f.area == a.id).count();
+            let _ = write!(
+                overlays,
+                "<button type=\"button\" class=\"ab{}\" data-area=\"{}\" aria-label=\"{}, {n} frames{}\" style=\"left:{:.3}%;top:{:.3}%\">{}{}</button>",
+                if a.locked { " locked" } else { "" },
+                a.id,
+                esc(&a.name),
+                if a.locked { ", locked" } else { ", drag to move" },
+                pxp(pl.x(a.x)),
+                pyp(pl.y(a.y + a.h)),
+                if a.locked { "<svg viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" aria-hidden=\"true\"><rect x=\"3.5\" y=\"7\" width=\"9\" height=\"6.5\" rx=\"1\"/><path d=\"M5.5 7V5a2.5 2.5 0 0 1 5 0v2\"/></svg>" } else { "" },
+                esc(&a.name)
             );
         }
         // staircase, handrail, corners
@@ -274,16 +299,19 @@ impl Plan {
             } else {
                 buttons.push_str(&b);
             }
+            for (hx, hy, _) in self.marks(f) {
+                let (cx, cy) = (pl.x(hx), pl.y(hy));
+                let _ = write!(
+                    crosses,
+                    "<path d=\"M{:.1} {cy:.1}H{:.1}M{cx:.1} {:.1}V{:.1}\" stroke=\"#22252a\" stroke-width=\"1.2\"/>",
+                    cx - 7.0,
+                    cx + 7.0,
+                    cy - 7.0,
+                    cy + 7.0
+                );
+            }
             let (mxp, myp, _) = self.mark(f);
             let (cx, cy) = (pl.x(mxp), pl.y(myp));
-            let _ = write!(
-                crosses,
-                "<path d=\"M{:.1} {cy:.1}H{:.1}M{cx:.1} {:.1}V{:.1}\" stroke=\"#22252a\" stroke-width=\"1.2\"/>",
-                cx - 7.0,
-                cx + 7.0,
-                cy - 7.0,
-                cy + 7.0
-            );
             if selected {
                 let ylab = len_text(self.up(myp), self.cm);
                 let xlab = len_text(self.across(mxp), self.cm);
@@ -395,24 +423,28 @@ impl Plan {
         };
         let n = self.number(f.id);
         let (mx, my, _) = self.mark(f);
-        let (title, hook_text) = if f.hw == 0 {
-            (
+        let (title, hook_text) = match f.hooks {
+            0 => (
                 format!("Frame {n} of {}: {}, {}", self.frames.len(), esc(&self.lab(f)), self.corner_name()),
                 "These are the frame's edges, not a nail. Measure from the top of the frame down to its hook to get the nail position.".to_string(),
-            )
-        } else {
-            (
-                format!("Frame {n} of {}: {}, {}", self.frames.len(), esc(&self.lab(f)), HW_NAMES[f.hw as usize].to_lowercase()),
+            ),
+            1 => (
+                format!("Frame {n} of {}: {}, one hook", self.frames.len(), esc(&self.lab(f))),
+                format!("One nail, centred, {} below the frame's top edge. Check it against the frame in your hands before drilling.", len_text(f.drop, self.cm)),
+            ),
+            _ => (
+                format!("Frame {n} of {}: {}, left hook", self.frames.len(), esc(&self.lab(f))),
                 format!(
-                    "This is the {} point, {} below the frame's top edge. Check it against the frame in your hands before drilling.",
-                    HW_NAMES[f.hw as usize].to_lowercase(),
-                    len_text(f.drop, self.cm)
+                    "Two nails {} apart, {} below the frame's top edge and {} in from each side. This shows the left one; the marks list has both.",
+                    len_text(f.w - 2.0 * f.inset.min(f.w / 2.0), self.cm),
+                    len_text(f.drop, self.cm),
+                    len_text(f.inset.min(f.w / 2.0), self.cm)
                 ),
-            )
+            ),
         };
         let (gl, gr) = self.neighbour_gaps(f);
         let g = |v: Option<f64>| v.map(|x| len_text(x, self.cm)).unwrap_or_else(|| "—".into());
-        let btn = if f.hw == 0 { "Add hook position" } else { "Edit hook position" };
+        let btn = if f.hooks == 0 { "Add hook position" } else { "Edit hook position" };
         format!(
             "<p class=\"lp-ht\"><span class=\"circ\">{n}</span>{title}</p>\
              <div class=\"tiles2\"><div class=\"tile big\"><p>{}</p>{}</div><div class=\"tile big\"><p>{}</p>{}</div></div>\
@@ -432,7 +464,7 @@ impl Plan {
     pub fn fit_html(&self) -> String {
         let probs = self.problems();
         if probs.is_empty() {
-            let ready = !self.frames.is_empty() && self.frames.iter().all(|f| f.hw != 0);
+            let ready = !self.frames.is_empty() && self.frames.iter().all(|f| f.hooks != 0);
             let d = if ready {
                 "Hardware mark map ready. Every frame has a measured hook point."
             } else {
@@ -453,11 +485,16 @@ impl Plan {
         let mut o = String::new();
         for id in self.order() {
             let f = &self.frames[self.idx(id).unwrap()];
-            let (mx, my, what) = self.mark(f);
             let n = self.number(id);
+            for (k, (mx, my, what)) in self.marks(f).into_iter().enumerate() {
+            let num = if k == 0 {
+                format!("<button type=\"button\" class=\"circ\" data-cmd=\"sel\" data-arg=\"{id}\" aria-label=\"Select frame {n}\">{n}</button>")
+            } else {
+                String::new()
+            };
             let _ = write!(
                 o,
-                "<tr class=\"{}\" data-cmd=\"sel\" data-arg=\"{id}\"><td><button type=\"button\" class=\"circ\" data-cmd=\"sel\" data-arg=\"{id}\" aria-label=\"Select frame {n}\">{n}</button></td><td><b>{}</b><small>{what}</small></td><td>{}</td><td>{}</td>{}</tr>",
+                "<tr class=\"{}\" data-cmd=\"sel\" data-arg=\"{id}\"><td>{num}</td><td><b>{}</b><small>{what}</small></td><td>{}</td><td>{}</td>{}</tr>",
                 if self.sel == Some(id) { "on" } else { "" },
                 esc(&self.lab(f)),
                 len_html(self.across(mx), self.cm),
@@ -468,6 +505,7 @@ impl Plan {
                     _ => String::new(),
                 }
             );
+            }
         }
         o
     }
@@ -475,10 +513,15 @@ impl Plan {
     pub fn notes_html(&self) -> String {
         let mut o = String::new();
         for f in &self.frames {
-            let t = match f.hw {
-                0 => format!("{} has frame-edge coordinates only; add measured hardware offsets for a mark map.", esc(&self.lab(f))),
-                2 if !f.loaded => format!("{} uses a wire drop that is still estimated; measure it pulled taut.", esc(&self.lab(f))),
-                _ => format!("{} has a measured {} point.", esc(&self.lab(f)), HW_NAMES[f.hw as usize].to_lowercase()),
+            let t = match f.hooks {
+                0 => format!("{} has frame-edge coordinates only; add its hook position for a nail mark.", esc(&self.lab(f))),
+                1 => format!("{} hangs on one centred hook, {} below its top.", esc(&self.lab(f)), len_text(f.drop, self.cm)),
+                _ => format!(
+                    "{} hangs on two hooks, {} below its top and {} in from each side.",
+                    esc(&self.lab(f)),
+                    len_text(f.drop, self.cm),
+                    len_text(f.inset.min(f.w / 2.0), self.cm)
+                ),
             };
             let _ = write!(o, "<p>{t}</p>");
         }
@@ -534,6 +577,134 @@ impl Plan {
         o
     }
 
+    /// The hook part of the inspector: none, one centred hook or a mirrored pair,
+    /// their position from the frame's top and sides, and a small drawing.
+    pub fn hooks_editor(&self, f: &Frame) -> String {
+        let u = unit_word(self.cm);
+        let v = |x: f64| input_val(x, self.cm);
+        let mut o = String::from("<div class=\"hooks\"><span class=\"lbl\">Hooks on the back</span><div class=\"seg\" role=\"group\" aria-label=\"Number of hooks\">");
+        for (k, t) in [(0u8, "None yet"), (1, "1 hook"), (2, "2 hooks")] {
+            let on = f.hooks == k;
+            let _ = write!(o, "<button type=\"button\" class=\"{}\" aria-pressed=\"{on}\" data-cmd=\"hooks\" data-arg=\"{k}\">{t}</button>", if on { "on" } else { "" });
+        }
+        o.push_str("</div>");
+        if f.hooks == 0 {
+            o.push_str("<p class=\"note\">Only the hook position matters, not the hook type. Pick 1 for a centred hook or wire, 2 for a pair.</p></div>");
+            return o;
+        }
+        let inset = f.inset.clamp(0.0, f.w / 2.0);
+        let drop = f.drop.clamp(0.0, f.h);
+        // drawing of the frame's back, with the hooks and their distances
+        // a fixed drawing width, so the labels keep their size for any frame shape
+        let vw = 224.0;
+        let sc = (150.0 / f.w).min(100.0 / f.h);
+        let (fw, fh) = (f.w * sc, f.h * sc);
+        let (x0, y0) = ((vw - fw) / 2.0, 8.0);
+        let hy = y0 + drop * sc;
+        let hooks: Vec<f64> = if f.hooks == 1 { vec![x0 + fw / 2.0] } else { vec![x0 + inset * sc, x0 + fw - inset * sc] };
+        let _ = write!(
+            o,
+            "<svg class=\"hookfig\" viewBox=\"0 0 {vw:.0} {:.0}\" role=\"img\" aria-label=\"Back of the frame with its hook positions\"><rect class=\"hf-frame\" x=\"{x0:.1}\" y=\"{y0}\" width=\"{fw:.1}\" height=\"{fh:.1}\" rx=\"1.5\"/>",
+            fh + y0 + 22.0
+        );
+        // drop: from the top edge down to the hook line
+        let dx = hooks[0] + if f.hooks == 1 { 12.0 } else { 10.0 };
+        let _ = write!(
+            o,
+            "<path class=\"hf-dim\" d=\"M{dx:.1} {y0}V{hy:.1}M{:.1} {y0}h6M{:.1} {hy:.1}h6\"/><text class=\"hf-t\" x=\"{:.1}\" y=\"{:.1}\">{}</text>",
+            dx - 3.0,
+            dx - 3.0,
+            dx + 5.0,
+            (y0 + hy) / 2.0 + 3.5,
+            esc(&len_text(drop, self.cm))
+        );
+        if f.hooks == 2 {
+            let iy = (hy + 14.0).min(y0 + fh - 4.0);
+            let _ = write!(
+                o,
+                "<path class=\"hf-dim\" d=\"M{x0:.1} {iy:.1}H{:.1}M{:.1} {iy:.1}H{:.1}\"/><text class=\"hf-t\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\">{}</text>",
+                hooks[0],
+                hooks[1],
+                x0 + fw,
+                x0 + fw / 2.0,
+                iy + 4.0,
+                esc(&len_text(f.w - 2.0 * inset, self.cm))
+            );
+        }
+        for hx in &hooks {
+            let _ = write!(o, "<circle class=\"hf-hook\" cx=\"{hx:.1}\" cy=\"{hy:.1}\" r=\"3.5\"/>");
+        }
+        let _ = write!(o, "<text class=\"hf-cap\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\">back of the frame, top edge up</text></svg>", x0 + fw / 2.0, y0 + fh + 15.0);
+        let _ = write!(
+            o,
+            "<div class=\"row2\"><label class=\"fld\"><span>Down from frame top ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-drop\" data-f=\"drop\" value=\"{}\"></label>{}</div>",
+            v(drop),
+            if f.hooks == 2 {
+                format!("<label class=\"fld\"><span>In from each side ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-inset\" data-f=\"inset\" value=\"{}\"></label>", v(inset))
+            } else {
+                "<p class=\"note\">Centred across the frame.</p>".to_string()
+            }
+        );
+        o.push_str("<p class=\"note\">Measure with the hook or wire pulled up, the way it will hang.</p></div>");
+        o
+    }
+
+    /// The fill areas, each with its size, its own Auto fit style and gap, and its frames.
+    pub fn areas_html(&self) -> String {
+        let mut o = String::new();
+        let iv = |x: f64| input_val(x, self.cm);
+        for a in &self.areas {
+            let members: Vec<&Frame> = self.frames.iter().filter(|f| f.area == a.id).collect();
+            let outside = members.iter().filter(|f| !a.holds(f)).count();
+            let dis = if a.locked { " disabled" } else { "" };
+            let _ = write!(
+                o,
+                "<li class=\"zrow arow{}\"><div class=\"zrow-h\"><input class=\"txt aname\" data-area=\"{}\" data-af=\"label\" value=\"{}\" aria-label=\"Area name\"{dis}><button type=\"button\" class=\"lnk\" data-cmd=\"delarea\" data-arg=\"{}\">Remove</button></div>\
+                 <p class=\"note\">{} frame{}{}</p>",
+                if a.locked { " locked" } else { "" },
+                a.id,
+                esc(&a.name),
+                a.id,
+                members.len(),
+                if members.len() == 1 { "" } else { "s" },
+                if outside > 0 { format!(", {outside} not inside yet: press Fit") } else { String::new() }
+            );
+            let _ = write!(
+                o,
+                "<div class=\"row4\"><label class=\"fld\"><span>Left</span><input class=\"num\" inputmode=\"decimal\" data-area=\"{0}\" data-af=\"x\" value=\"{1}\"{dis}></label><label class=\"fld\"><span>Bottom</span><input class=\"num\" inputmode=\"decimal\" data-area=\"{0}\" data-af=\"y\" value=\"{2}\"{dis}></label>\
+                 <label class=\"fld\"><span>W</span><input class=\"num\" inputmode=\"decimal\" data-area=\"{0}\" data-af=\"w\" value=\"{3}\"{dis}></label><label class=\"fld\"><span>H</span><input class=\"num\" inputmode=\"decimal\" data-area=\"{0}\" data-af=\"h\" value=\"{4}\"{dis}></label></div>",
+                a.id,
+                iv(a.x),
+                iv(a.y),
+                iv(a.w),
+                iv(a.h)
+            );
+            let _ = write!(o, "<div class=\"row2\"><label class=\"fld\"><span>Style</span><select class=\"sel\" data-area=\"{}\" data-af=\"style\"{dis}>", a.id);
+            let mut styles = vec![("best", "Best fit"), ("salon", "Balanced salon"), ("grid", "Grid / justified rows"), ("rows", "Rows on a centre line"), ("cols", "Columns"), ("anchor", "Centre anchor"), ("flow", "Cluster")];
+            if self.stair.is_some() {
+                styles.push(("stairs", "Line along the stairs"));
+                styles.push(("stairs2", "Two staggered rows"));
+            }
+            for (k, t) in styles {
+                let _ = write!(o, "<option value=\"{k}\"{}>{t}</option>", if a.style == k { " selected" } else { "" });
+            }
+            let _ = write!(
+                o,
+                "</select></label><label class=\"fld\"><span>Gap</span><input class=\"num\" inputmode=\"decimal\" data-area=\"{}\" data-af=\"gap\" placeholder=\"auto\" value=\"{}\"{dis}></label></div>",
+                a.id,
+                a.gap.map(iv).unwrap_or_default()
+            );
+            let _ = write!(
+                o,
+                "<div class=\"btn-grid3\"><button type=\"button\" class=\"btn\" data-cmd=\"assign\" data-arg=\"{0}\" title=\"Put the selected frames in this area\"{dis}>Assign</button><button type=\"button\" class=\"btn primary\" data-cmd=\"areafit\" data-arg=\"{0}\" title=\"Arrange this area's frames to fill it; press again for another arrangement\"{dis}>Fit</button><button type=\"button\" class=\"btn\" data-cmd=\"arealock\" data-arg=\"{0}\" aria-pressed=\"{1}\">{2}</button></div></li>",
+                a.id,
+                a.locked,
+                if a.locked { "Unlock" } else { "Lock" }
+            );
+        }
+        o
+    }
+
     pub fn zones_html(&self) -> String {
         let mut o = String::new();
         for (i, z) in self.zones.iter().enumerate() {
@@ -577,18 +748,21 @@ impl Plan {
              <div class=\"row2\"><label class=\"fld\"><span>Width ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-w\" data-f=\"w\" value=\"{}\"></label>\
              <label class=\"fld\"><span>Height ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-h\" data-f=\"h\" value=\"{}\"></label></div>\
              <div class=\"row2\"><label class=\"fld\"><span>Left ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-x\" data-f=\"x\" value=\"{}\"></label>\
-             <label class=\"fld\"><span>Bottom / floor ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-y\" data-f=\"y\" value=\"{}\"></label></div>\
-             <label class=\"fld\"><span>Hardware model</span><select class=\"sel\" id=\"lp-hw\" data-f=\"hw\">",
+             <label class=\"fld\"><span>Bottom / floor ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-y\" data-f=\"y\" value=\"{}\"></label></div>",
             esc(&self.lab(f)),
             v(f.w),
             v(f.h),
             v(f.x),
             v(f.y)
         );
-        for (i, n) in HW_NAMES.iter().enumerate() {
-            let _ = write!(o, "<option value=\"{i}\"{}>{n}</option>", if f.hw as usize == i { " selected" } else { "" });
+        o.push_str(&self.hooks_editor(f));
+        if !self.areas.is_empty() {
+            o.push_str("<label class=\"fld\"><span>Fill area</span><select class=\"sel\" id=\"lp-area\" data-f=\"area\"><option value=\"0\">None</option>");
+            for a in &self.areas {
+                let _ = write!(o, "<option value=\"{}\"{}>{}</option>", a.id, if f.area == a.id { " selected" } else { "" }, esc(&a.name));
+            }
+            o.push_str("</select></label>");
         }
-        o.push_str("</select></label>");
         let _ = write!(o, "<label class=\"fld\"><span>Frame</span><select class=\"sel\" id=\"lp-fstyle\" data-f=\"fstyle\">");
         for (i, n) in crate::plan::FRAME_STYLES.iter().enumerate() {
             let _ = write!(o, "<option value=\"{i}\"{}>{n}</option>", if f.fstyle as usize == i { " selected" } else { "" });
@@ -599,27 +773,6 @@ impl Plan {
             let _ = write!(o, "<option value=\"{i}\"{}>{n}</option>", if f.mat as usize == i { " selected" } else { "" });
         }
         o.push_str("</select></label>");
-        if f.hw != 0 {
-            let _ = write!(
-                o,
-                "<label class=\"fld\"><span>Measured drop from frame top ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-drop\" data-f=\"drop\" value=\"{}\"></label>",
-                v(f.drop)
-            );
-        }
-        if f.hw == 3 {
-            let _ = write!(
-                o,
-                "<label class=\"fld\"><span>D-ring inset from each side ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-inset\" data-f=\"inset\" value=\"{}\"></label>",
-                v(f.inset)
-            );
-        }
-        if f.hw == 2 {
-            let _ = write!(
-                o,
-                "<label class=\"chk\"><input type=\"checkbox\" id=\"lp-loaded\" data-f=\"loaded\"{}> Drop measured with the wire pulled taut</label>",
-                if f.loaded { " checked" } else { "" }
-            );
-        }
         o.push_str("<button type=\"button\" class=\"btn out wide\" data-cmd=\"imgpick\">Add local artwork image</button><p class=\"note\">Images are read as a local browser data URL. This tool has no artwork upload endpoint.</p>");
         o
     }
@@ -634,23 +787,9 @@ impl Plan {
         );
         for (n, id) in self.order().iter().enumerate() {
             let f = &self.frames[self.idx(*id).unwrap()];
-            let (mx, my, what) = self.mark(f);
-            let _ = writeln!(
-                o,
-                "{}\t{}\t{}\t{}\t{}",
-                n + 1,
-                self.lab(f),
-                what,
-                len_text(self.across(mx), self.cm),
-                len_text(self.up(my), self.cm)
-            );
-            if f.hw == 3 {
-                let _ = writeln!(
-                    o,
-                    "\t\tright D-ring\t{}\t{}",
-                    len_text(self.across(f.x + f.w - f.inset), self.cm),
-                    len_text(self.up(my), self.cm)
-                );
+            for (k, (mx, my, what)) in self.marks(f).into_iter().enumerate() {
+                let (num, lab) = if k == 0 { ((n + 1).to_string(), self.lab(f)) } else { (String::new(), String::new()) };
+                let _ = writeln!(o, "{num}\t{lab}\t{what}\t{}\t{}", len_text(self.across(mx), self.cm), len_text(self.up(my), self.cm));
             }
         }
         o
@@ -674,7 +813,6 @@ impl Plan {
                 let _ = write!(o, "<h1>Full-size paper template</h1><p>Print at 100% or Actual size, then check both bars with a tape before cutting.</p>{bars}");
                 for id in self.order() {
                     let f = &self.frames[self.idx(id).unwrap()];
-                    let (mx, my, what) = self.mark(f);
                     let _ = write!(
                         o,
                         "<div class=\"pg\"><div class=\"fr\" style=\"width:{:.3}in;height:{:.3}in\"><span>{} · {} · left {}, bottom {}</span>",
@@ -685,13 +823,10 @@ impl Plan {
                         len_text(f.x, self.cm),
                         len_text(f.y, self.cm)
                     );
-                    if f.hw != 0 {
-                        let _ = write!(
-                            o,
-                            "<i class=\"x\" style=\"left:{:.3}in;top:{:.3}in\" title=\"{what}\"></i>",
-                            mx - f.x,
-                            f.y + f.h - my
-                        );
+                    if f.hooks != 0 {
+                        for (mx, my, what) in self.marks(f) {
+                            let _ = write!(o, "<i class=\"x\" style=\"left:{:.3}in;top:{:.3}in\" title=\"{what}\"></i>", mx - f.x, f.y + f.h - my);
+                        }
                     }
                     o.push_str("</div></div>");
                 }
@@ -700,14 +835,15 @@ impl Plan {
                 o.push_str("<h1>Prepare to hang</h1><p>Work from one datum: every mark is measured from the same corner and the same floor line.</p><ol>");
                 for id in self.order() {
                     let f = &self.frames[self.idx(id).unwrap()];
-                    let (mx, my, what) = self.mark(f);
-                    let _ = write!(
-                        o,
-                        "<li><label><input type=\"checkbox\"> {} ({what}): across {}, up {}</label></li>",
-                        esc(&self.lab(f)),
-                        len_text(self.across(mx), self.cm),
-                        len_text(self.up(my), self.cm)
-                    );
+                    for (mx, my, what) in self.marks(f) {
+                        let _ = write!(
+                            o,
+                            "<li><label><input type=\"checkbox\"> {} ({what}): across {}, up {}</label></li>",
+                            esc(&self.lab(f)),
+                            len_text(self.across(mx), self.cm),
+                            len_text(self.up(my), self.cm)
+                        );
+                    }
                 }
                 o.push_str("</ol>");
             }
@@ -721,12 +857,12 @@ impl Plan {
                 );
                 for id in self.order() {
                     let f = &self.frames[self.idx(id).unwrap()];
-                    let (mx, my, what) = self.mark(f);
+                    for (k, (mx, my, what)) in self.marks(f).into_iter().enumerate() {
                     let _ = write!(
                         o,
                         "<tr><td>{}</td><td>{}</td><td>{what}</td><td>{}</td><td>{}</td>{}</tr>",
-                        self.number(id),
-                        esc(&self.lab(f)),
+                        if k == 0 { self.number(id).to_string() } else { String::new() },
+                        if k == 0 { esc(&self.lab(f)) } else { String::new() },
                         len_text(self.across(mx), self.cm),
                         len_text(self.up(my), self.cm),
                         match self.stair_y(mx) {
@@ -734,6 +870,7 @@ impl Plan {
                             _ => String::new(),
                         }
                     );
+                    }
                 }
                 o.push_str("</table>");
                 o.push_str(&self.canvas());
@@ -845,17 +982,17 @@ impl Plan {
         o
     }
 
-    /// Short status for each planning step: wall, keep-out, pictures, layout.
-    pub fn flow_badges(&self) -> [String; 4] {
+    /// Short status for each planning step: wall (with keep-out), pictures, layout.
+    pub fn flow_badges(&self) -> [String; 3] {
         let u = if self.cm { "cm" } else { "in" };
         let r = |v: f64| if self.cm { format!("{:.0}", v * 2.54) } else { format!("{:.0}", v) };
-        let wall = format!("{} × {} {u}", r(self.ww), r(self.wh));
         let n = self.zones.len();
         let keep = match (n, self.limit.is_some()) {
-            (0, false) => "none".to_string(),
-            (0, true) => "limit".to_string(),
-            (k, l) => format!("{k} zone{}{}", if k == 1 { "" } else { "s" }, if l { " + limit" } else { "" }),
+            (0, false) => String::new(),
+            (0, true) => " · limit".to_string(),
+            (k, l) => format!(" · {k} zone{}{}", if k == 1 { "" } else { "s" }, if l { " + limit" } else { "" }),
         };
+        let wall = format!("{} × {} {u}{keep}", r(self.ww), r(self.wh));
         let pics = match self.frames.len() {
             0 => "none".to_string(),
             1 => "1 picture".to_string(),
@@ -863,7 +1000,7 @@ impl Plan {
         };
         let probs = self.problems().len();
         let lay = if self.frames.is_empty() { String::new() } else if probs == 0 { "fits ✓".to_string() } else { format!("{probs} to fix") };
-        [wall, keep, pics, lay]
+        [wall, pics, lay]
     }
 
     /// Wall segments of the staircase: how many walls the stair climbs along

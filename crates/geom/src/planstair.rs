@@ -35,7 +35,7 @@ impl Plan {
             let id = p.add_frame(c(w), c(h), 0.0, 0.0);
             // centred sawtooth hangers 2 cm below the top: the marks list shows nail positions
             if let Some(f) = p.frames.iter_mut().find(|f| f.id == id) {
-                f.hw = 1;
+                f.hooks = 1;
                 f.drop = c(2.0);
             }
         }

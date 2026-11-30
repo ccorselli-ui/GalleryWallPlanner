@@ -66,6 +66,10 @@ pub struct FitOptions {
     /// on a staircase `cy` is the height above the stair line)
     pub cx: Option<f64>,
     pub cy: Option<f64>,
+    /// keep every frame inside this part of the wall (x, y, w, h): a fill area
+    pub bounds: Option<Rect>,
+    /// fill the bounds: prefer arrangements that cover them, with wider gaps if that helps
+    pub fill: bool,
 }
 
 const EYE_LEVEL: f64 = 57.0;
@@ -687,6 +691,8 @@ fn flow_layout(field: &Field, pieces: &[Piece], gap: f64, aspect_t: f64, name: &
                 aim_y: field.aim_y,
                 sym: field.sym,
                 cm: field.cm,
+                bounds: field.bounds,
+                fill: field.fill,
             };
             for q in &placed {
                 fld.obstacles.push((q.1 - g, q.2 - g, q.3 + 2.0 * g, q.4 + 2.0 * g));
@@ -881,7 +887,7 @@ fn placed_quality(field: &Field, v: &[(u32, f64, f64, f64, f64)], gap: f64, kind
     let b = v.iter().map(|i| i.2).fold(f64::MAX, f64::min);
     let Some(mut lay) = normalised(kind, String::new(), v.to_vec()) else { return f64::MAX };
     let s = match &field.stair {
-        Some(sc) => placed_stair_score(&lay, l, b, sc, field.datum, field.free_box().0),
+        Some(sc) => placed_stair_score(&lay, l, b, sc, field.datum, field.free_box().0, field.fill),
         None => {
             score(&mut lay, field);
             lay.score + field.displacement(&lay, l, b)
@@ -907,7 +913,7 @@ fn even_out(field: &Field, placed: Vec<(u32, f64, f64, f64, f64)>, gap: f64, kin
 }
 
 /// The score on a staircase wall: arrangements should run with the stairs.
-fn score_stair(lay: &mut Layout, sc: &StairCtx, free_w: f64) {
+fn score_stair(lay: &mut Layout, sc: &StairCtx, free_w: f64, fill: bool) {
     let k = sc.k;
     let n = lay.items.len();
     let used: f64 = lay.items.iter().map(|i| i.3 * i.4).sum();
@@ -921,7 +927,9 @@ fn score_stair(lay: &mut Layout, sc: &StairCtx, free_w: f64) {
     let empty = 1.0 - used / (bw * bh);
     let run = sc.run_w().min(free_w).max(1.0);
     let cov = lay.w / run;
-    let cov_cost = if cov < 0.4 {
+    let cov_cost = if fill {
+        (1.0 - cov.min(1.0)) * 1.6
+    } else if cov < 0.4 {
         (0.4 - cov) * 1.5
     } else if cov > 0.95 {
         (cov - 0.95) * 3.0
@@ -964,7 +972,7 @@ fn score_stair(lay: &mut Layout, sc: &StairCtx, free_w: f64) {
 /// The score of a placed arrangement on a staircase wall, measured against
 /// the real nosing line (flights, landings and turns): the group should run
 /// with the stairs, fill a good share of the flight and sit on the datum line.
-fn placed_stair_score(lay: &Layout, x: f64, y: f64, sc: &StairCtx, datum: f64, free_w: f64) -> f64 {
+fn placed_stair_score(lay: &Layout, x: f64, y: f64, sc: &StairCtx, datum: f64, free_w: f64, fill: bool) -> f64 {
     let n = lay.items.len();
     let used: f64 = lay.items.iter().map(|i| i.3 * i.4).sum();
     // boxes with the stairs taken out: heights above the nosing line under each centre
@@ -980,7 +988,9 @@ fn placed_stair_score(lay: &Layout, x: f64, y: f64, sc: &StairCtx, datum: f64, f
     let empty = 1.0 - used / (bw * bh);
     let run = sc.run_w().min(free_w).max(1.0);
     let cov = lay.w / run;
-    let cov_cost = if cov < 0.5 {
+    let cov_cost = if fill {
+        (1.0 - cov.min(1.0)) * 2.0
+    } else if cov < 0.5 {
         (0.5 - cov) * 2.0
     } else if cov > 0.95 {
         (cov - 0.95) * 3.0
@@ -1069,6 +1079,9 @@ struct Field {
     sym: f64,
     /// metric plan: positions are kept on whole millimetres
     cm: bool,
+    /// the fill area every frame must stay inside
+    bounds: Option<Rect>,
+    fill: bool,
 }
 
 impl Field {
@@ -1079,7 +1092,8 @@ impl Field {
         for z in &p.zones {
             // every zone is kept clear by its own keep distance
             obstacles.push(z.keep());
-            if z.kind.eq_ignore_ascii_case("Furniture") && furniture.map_or(true, |f| z.w > f.2) {
+            // inside a fill area the area itself sets the target, not the furniture
+            if opts.bounds.is_none() && z.kind.eq_ignore_ascii_case("Furniture") && furniture.map_or(true, |f| z.w > f.2) {
                 furniture = Some(z.r());
                 furn_clear = z.clear;
             }
@@ -1098,7 +1112,12 @@ impl Field {
             f.rail = p.rail.clone();
             f
         });
-        let stair = floor.as_ref().and_then(StairCtx::new);
+        let mut stair = floor.as_ref().and_then(StairCtx::new);
+        if let (Some(sc), Some(b)) = (stair.as_mut(), opts.bounds) {
+            // a segment of the flight: lines along the stairs are centred on it and fill it
+            sc.a = sc.a.max(b.0);
+            sc.b = sc.b.min(b.0 + b.2).max(sc.a + 1.0);
+        }
         let limit = p.limit.as_ref().map(|l| {
             if p.stair.is_some() {
                 l.h + if l.from_rail { p.rail.as_ref().map(|r| r.height).unwrap_or(0.0) } else { 0.0 }
@@ -1123,6 +1142,8 @@ impl Field {
             aim_y,
             sym: if opts.symmetric { 3.0 } else { 1.0 },
             cm: p.cm,
+            bounds: opts.bounds,
+            fill: opts.fill,
         }
     }
 
@@ -1136,6 +1157,22 @@ impl Field {
 
     /// The free area the arrangement is aimed at (above furniture, if any).
     fn free_box(&self) -> (f64, f64) {
+        if let Some((bx, by, bw, bh)) = self.bounds {
+            let w = (bx + bw).min(self.ww - self.margin) - bx.max(self.margin);
+            let h = if self.stair.is_some() {
+                // a stair segment: the height left above the stairs at its middle
+                let mid = bx + bw / 2.0;
+                let floor = self.stair.as_ref().map(|sc| sc.sy(mid)).unwrap_or(0.0);
+                let top = match self.limit {
+                    Some(l) => (floor + l).min(by + bh),
+                    None => by + bh,
+                };
+                top - floor.max(by)
+            } else {
+                (by + bh).min(self.top() - self.margin) - by.max(self.margin)
+            };
+            return (w.max(1.0), h.max(1.0));
+        }
         let w = self.ww - 2.0 * self.margin;
         let mut h = self.top() - 2.0 * self.margin;
         if let Some((_, fy, _, fh)) = self.furniture {
@@ -1146,8 +1183,12 @@ impl Field {
 
     fn target(&self, h: f64) -> (f64, f64) {
         if let Some(fp) = &self.floor {
-            // over the middle of the flight's visible part, at the datum above the nosings
+            // over the middle of the flight's visible part (or of the segment), at the datum above the nosings
             let (a, b) = fp.flight_range().unwrap_or((0.0, self.ww));
+            let (a, b) = match self.bounds {
+                Some((bx, _, bw, _)) => (a.max(bx), b.min(bx + bw)),
+                None => (a, b),
+            };
             let (a, b) = (a.max(0.0), b.min(self.ww));
             let tx = self.aim_x.unwrap_or(if b > a { (a + b) / 2.0 } else { self.ww / 2.0 });
             let mut ty = fp.stair_y(tx).unwrap_or(0.0) + self.datum;
@@ -1165,6 +1206,10 @@ impl Field {
     }
 
     fn target_auto(&self, h: f64) -> (f64, f64) {
+        if let Some((bx, by, bw, bh)) = self.bounds {
+            let top = (by + bh).min(self.top());
+            return (bx + bw / 2.0, (by + top) / 2.0);
+        }
         if let Some((fx, fy, fw, fh)) = self.furniture {
             let bottom = fy + fh + self.furn_clear;
             return (fx + fw / 2.0, bottom + h / 2.0);
@@ -1184,6 +1229,7 @@ impl Field {
             && !self.obstacles.iter().any(|o| overlap(r, *o))
             && self.floor.as_ref().map_or(true, |fp| r.1 >= fp.min_bottom(r.0, r.0 + r.2) - 1e-6)
             && self.under_limit(r)
+            && self.bounds.map_or(true, |b| r.0 >= b.0 - 1e-6 && r.1 >= b.1 - 1e-6 && r.0 + r.2 <= b.0 + b.2 + 1e-6 && r.1 + r.3 <= b.1 + b.3 + 1e-6)
     }
 
     /// The frame's top stays under the upper limit (the stair line only rises
@@ -1220,15 +1266,25 @@ impl Field {
         let area: f64 = lay.items.iter().map(|i| i.3 * i.4).sum::<f64>().max(0.01);
         let wx = lay.items.iter().map(|i| (i.1 + i.3 / 2.0) * i.3 * i.4).sum::<f64>() / area;
         let cx = 0.5 * (x + lay.w / 2.0) + 0.5 * (x + wx);
-        let (dx, dy) = ((cx - tx) / self.ww.max(1.0), (y + lay.h / 2.0 - ty) / self.top().max(1.0));
+        let (sw, sh) = match self.bounds {
+            Some(b) => (b.2, b.3),
+            None => (self.ww, self.top()),
+        };
+        let (dx, dy) = ((cx - tx) / sw.max(1.0), (y + lay.h / 2.0 - ty) / sh.max(1.0));
         (dx * dx + dy * dy).sqrt() * 2.5
     }
 
     /// Nearest spot to the target where every frame of the layout is clear.
     fn place(&self, lay: &Layout) -> Option<(f64, f64)> {
         let m = self.margin;
-        let (x0, x1) = (m, self.ww - m - lay.w);
-        let (y0, y1) = (m, self.wh - m - lay.h);
+        let (mut x0, mut x1) = (m, self.ww - m - lay.w);
+        let (mut y0, mut y1) = (m, self.wh - m - lay.h);
+        if let Some((bx, by, bw, bh)) = self.bounds {
+            x0 = x0.max(bx);
+            x1 = x1.min(bx + bw - lay.w);
+            y0 = y0.max(by);
+            y1 = y1.min(by + bh - lay.h);
+        }
         if x1 < x0 - 1e-6 || y1 < y0 - 1e-6 {
             return None;
         }
@@ -1276,12 +1332,16 @@ impl Field {
 
 fn score(lay: &mut Layout, field: &Field) {
     let (free_w, free_h) = field.free_box();
-    let target_aspect = (free_w / free_h).clamp(1.2, 2.4);
+    let target_aspect = if field.fill { free_w / free_h } else { (free_w / free_h).clamp(1.2, 2.4) };
     let aspect = (lay.w / lay.h.max(0.1)).max(0.01);
     let used: f64 = lay.items.iter().map(|i| i.3 * i.4).sum();
     let empty = 1.0 - used / (lay.w * lay.h).max(0.01);
     let cov = lay.w / free_w.max(1.0);
-    let cov_cost = if let Some(f) = field.furniture {
+    let cov_cost = if field.fill {
+        // fill the area: cover as much of its width and height as the frames allow
+        let ch = lay.h / free_h.max(1.0);
+        (1.0 - cov.min(1.0)) * 1.6 + (1.0 - ch.min(1.0)) * 1.2
+    } else if let Some(f) = field.furniture {
         // over furniture the classic rule is about two thirds of its width
         let r = lay.w / f.2.max(1.0);
         if r < 0.55 {
@@ -1430,7 +1490,7 @@ pub fn candidates(p: &Plan, gap: f64, opts: &FitOptions) -> Vec<Layout> {
         }
         for mut l in local {
             if let Some(sc) = &field.stair {
-                score_stair(&mut l, sc, field.free_box().0);
+                score_stair(&mut l, sc, field.free_box().0, field.fill);
             } else {
                 score(&mut l, &field);
             }
@@ -1497,7 +1557,15 @@ pub fn run(p: &Plan, variant: usize, opts: &FitOptions) -> FitResult {
             }
         })
         .max(0.0);
-    let mut gaps = vec![preferred];
+    let mut gaps = vec![];
+    if opts.fill && opts.gap.is_none() {
+        // filling an area: spread the frames with a wider gap first (at most 10 cm)
+        let wide = (preferred * 1.6).min(4.0);
+        if wide > preferred + 0.2 {
+            gaps.push(if p.cm { (wide * 2.54 * 2.0).round() / 2.0 / 2.54 } else { (wide * 4.0).round() / 4.0 });
+        }
+    }
+    gaps.push(preferred);
     if opts.gap.is_none() && preferred > 1.0 {
         gaps.push(if p.cm { 2.5 / 2.54 } else { 1.0 });
     }
@@ -1509,7 +1577,7 @@ pub fn run(p: &Plan, variant: usize, opts: &FitOptions) -> FitResult {
         // where it actually lands (zones and limits can push it off its spot)
         let rank = |l: &Layout, xy: (f64, f64)| -> f64 {
             match &field.stair {
-                Some(sc) => placed_stair_score(l, xy.0, xy.1, sc, field.datum, fw),
+                Some(sc) => placed_stair_score(l, xy.0, xy.1, sc, field.datum, fw, field.fill),
                 None => l.score + field.displacement(l, xy.0, xy.1),
             }
         };
@@ -1618,14 +1686,15 @@ pub fn run(p: &Plan, variant: usize, opts: &FitOptions) -> FitResult {
         };
         let tight = if gi > 0 { " (tightened to fit)" } else { "" };
         let message = format!(
-            "Auto fit: {}, {} gaps{tight}{}, centred {} across and {} up{}. {:.0}% of the wall width.{}",
+            "Auto fit: {}, {} gaps{tight}{}, centred {} across and {} up{}. {:.0}% of the {} width.{}",
             lay.name,
             len_text(gap, p.cm),
             if evened { ", gaps between neighbours evened out" } else { "" },
             len_text(round16(cx), p.cm),
             len_text(round16(cy), p.cm),
             over,
-            lay.w / p.ww * 100.0,
+            lay.w / opts.bounds.map(|b| b.2).unwrap_or(p.ww).max(1.0) * 100.0,
+            if opts.bounds.is_some() { "area" } else { "wall" },
             if count > 1 { format!(" Press again for another arrangement ({} of {}).", shown + 1, count) } else { String::new() }
         );
         return FitResult { moves, unplaced: vec![], message, count };
@@ -1651,7 +1720,7 @@ pub fn run(p: &Plan, variant: usize, opts: &FitOptions) -> FitResult {
             let mut done = false;
             for (w, h) in options {
                 let single = Layout { kind: "single", name: String::new(), items: vec![(f.id, 0.0, 0.0, w, h)], w, h, score: 0.0 };
-                let mut fld = Field { ww: field.ww, wh: field.wh, margin: field.margin, obstacles: field.obstacles.clone(), furniture: field.furniture, furn_clear: field.furn_clear, limit: field.limit, floor: field.floor.clone(), datum: field.datum, stair: field.stair.clone(), aim_x: field.aim_x, aim_y: field.aim_y, sym: field.sym, cm: field.cm };
+                let mut fld = Field { ww: field.ww, wh: field.wh, margin: field.margin, obstacles: field.obstacles.clone(), furniture: field.furniture, furn_clear: field.furn_clear, limit: field.limit, floor: field.floor.clone(), datum: field.datum, stair: field.stair.clone(), aim_x: field.aim_x, aim_y: field.aim_y, sym: field.sym, cm: field.cm, bounds: field.bounds, fill: field.fill };
                 for r in &placed {
                     fld.obstacles.push((r.0 - gap, r.1 - gap, r.2 + 2.0 * gap, r.3 + 2.0 * gap));
                 }

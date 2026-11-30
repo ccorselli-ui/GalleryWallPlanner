@@ -73,7 +73,7 @@
     if (!e.target.closest(".menubar")) closeMenus(null);
   });
 
-  // ---------- planning steps (Wall, Keep-out, Pictures, Layout) ----------
+  // ---------- planning steps (Wall, Pictures, Layout) ----------
   var stepKey = "pwp-step" + location.pathname;
   function setStep(n, save) {
     var body = document.querySelector(".flow-body");
@@ -95,7 +95,7 @@
     if (small() && !g.closest(".side-left")) { app.classList.remove("open-right"); app.classList.add("open-left"); }
     else if (!small() && root.classList.contains("no-left")) togglePanel("left");
   });
-  try { var st0 = localStorage.getItem(stepKey); if (st0) setStep(st0, false); } catch (e) {}
+  try { var st0 = localStorage.getItem(stepKey); if (st0) setStep(String(Math.min(3, parseInt(st0, 10) || 1)), false); } catch (e) {}
   document.addEventListener("click", function (e) {
     var am = e.target.closest(".appmenu .am-b");
     if (am) { var d = am.closest("details"); if (d) d.open = false; }
@@ -194,9 +194,6 @@
       desktopSave(v.slice(0, dc), v.slice(dc + 1));
     } else if (desktop && name === "print") {
       desktop.invoke("open_sheet", { name: "picture-wall-sheet.html", html: v }).catch(function (e) { window.alert("Could not open the sheet: " + e); });
-    } else if (desktop && name === "share") {
-      // a share link needs the website; in the app the project file is shared instead
-      desktopSave("wall-plan.json", v);
     } else if (name === "download") {
       var c = v.indexOf("\x1d");
       var blob = new Blob([v.slice(c + 1)], { type: "text/plain" });
@@ -216,10 +213,6 @@
       }
     } else if (name === "store") {
       try { localStorage.setItem(storeKey(), v); } catch (e) { window.alert("This browser has no room left to save the pictures with the plan. Use File > Export project file instead; it keeps everything."); }
-    } else if (name === "share") {
-      var url = location.origin + location.pathname + "#p=" + encodeURIComponent(v);
-      history.replaceState(null, "", url);
-      copy(url);
     } else if (name === "print") {
       var w = window.open("", "_blank");
       if (w) { w.document.open(); w.document.write(v); w.document.close(); }
@@ -312,11 +305,6 @@
           var page = "<!doctype html><html data-theme=\"light\"><head><meta charset=\"utf-8\"><title>Picture hanging plan</title><style>" + css + "</style></head><body>" + (document.querySelector(".work") || document.body).innerHTML + "<script>setTimeout(function(){print()},400)<\/script></body></html>";
           desktop.invoke("open_sheet", { name: "picture-hanging-plan.html", html: page });
         } else window.print();
-        return;
-      }
-      if (cmd === "share" && tool === "tpl") {
-        copy(location.origin + "/layout-planner#t=" + b.getAttribute("data-arg"));
-        flash(b, "Link copied");
         return;
       }
       var p = formParams(root, "");
@@ -516,13 +504,14 @@
     window.addEventListener("pointercancel", endTouch, true);
 
     canvas.addEventListener("pointerdown", function (e) {
-      var zb = e.target.closest(".zb"), lg = e.target.closest("[data-line]");
-      if (zb || lg) {
+      var zb = e.target.closest(".zb"), lg = e.target.closest("[data-line]"), ab = e.target.closest(".ab");
+      if (zb || lg || ab) {
         e.preventDefault();
         var zp = svgPoint(e);
         if (!zp) return;
         dragging = true;
-        if (zb) plan({ cmd: "zdown", arg: zb.getAttribute("data-zone"), x: zp.x, y: zp.y });
+        if (ab) plan({ cmd: "adown", arg: ab.getAttribute("data-area"), x: zp.x, y: zp.y });
+        else if (zb) plan({ cmd: "zdown", arg: zb.getAttribute("data-zone"), x: zp.x, y: zp.y });
         else plan({ cmd: "ldown", arg: lg.getAttribute("data-line"), x: zp.x, y: zp.y });
         return;
       }
@@ -585,7 +574,7 @@
       if ((e.ctrlKey || e.metaKey) && (k === "a" || k === "A")) { e.preventDefault(); plan({ cmd: "selall" }); return; }
       if ((e.ctrlKey || e.metaKey) && (k === "g" || k === "G")) { e.preventDefault(); plan({ cmd: e.shiftKey ? "ungroup" : "group" }); return; }
       if (k === "Escape") { plan({ cmd: "selnone" }); return; }
-      if (/^[1-4]$/.test(k) && !e.ctrlKey && !e.metaKey && !e.altKey) { setStep(k, true); return; }
+      if (/^[1-3]$/.test(k) && !e.ctrlKey && !e.metaKey && !e.altKey) { setStep(k, true); return; }
       if ((k === "+" || k === "=") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setZoom(zoom * 1.25); return; }
       if ((k === "-" || k === "_") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setZoom(zoom / 1.25); return; }
       if (k === "0" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setZoom(1); return; }
@@ -616,6 +605,7 @@
       if (cmd === "newplan" && !window.confirm("Start a new plan on this page? The current one is replaced (export it first if you want to keep it).")) return;
       if (cmd === "addzone") return plan({ cmd: cmd, arg: val("lp-zkind"), w: val("lp-zw"), h: val("lp-zh"), c: val("lp-zc") });
       if (cmd === "autofit") { var fo = fitOpts(); if (b.hasAttribute("data-only")) fo.only = "1"; return plan(fo); }
+      if (cmd === "segments") return plan({ cmd: cmd, start: val("ar-start"), n: val("ar-n") });
       if (cmd === "linear") return plan({ cmd: "linear", datum: val("sc-datum"), spacing: val("sc-spacing"), offset: val("sc-offset") });
       if (cmd === "addline") return plan({ cmd: "addline", arg: val("lp-lk"), value: val("lp-lv"), label: val("lp-ll") });
       if (cmd === "imgpick") return pick("lp-imgfile", false, function (d) { shrink(d, 800, function (small) { plan({ cmd: "img", data: small }); }); });
@@ -629,7 +619,7 @@
         return plan({ cmd: "load", data: s || "" });
       }
       plan({ cmd: cmd, arg: arg, shift: e.shiftKey ? "1" : "0" });
-      if (cmd === "copy" || cmd === "share") flash(b, "Copied");
+      if (cmd === "copy") flash(b, "Copied");
       if (cmd === "save") flash(b, "Saved");
     });
 
@@ -647,6 +637,7 @@
         ["w1", "w2", "w3", "n2", "n3", "l2", "l3", "t2", "t3", "k2", "k3"].forEach(function (k) { var el = document.getElementById("sc-" + k); if (el) sp[k] = el.value; });
         return plan(sp);
       }
+      if (t.hasAttribute("data-af")) return plan({ cmd: "area", arg: t.getAttribute("data-area"), name: t.getAttribute("data-af"), value: t.value });
       if (t.hasAttribute("data-zf")) return plan({ cmd: "zone", arg: t.getAttribute("data-zone"), name: t.getAttribute("data-zf"), value: t.value });
       if (/^sc-rail/.test(t.id)) { var rc = document.getElementById("sc-rail"); return plan({ cmd: "rail", on: rc && rc.checked ? "1" : "0", height: val("sc-rail-h"), clear: val("sc-rail-c") }); }
       if (/^sc-(datum|spacing|offset)$/.test(t.id)) return plan({ cmd: "linear", datum: val("sc-datum"), spacing: val("sc-spacing"), offset: val("sc-offset") });
@@ -664,8 +655,7 @@
 
     var h = location.hash.slice(1);
     var init = { cmd: "init", scene: document.getElementById("sc-rise") ? "stair" : "plan" };
-    if (h.indexOf("p=") === 0) init.data = decodeURIComponent(h.slice(2));
-    else if (h.indexOf("t=") === 0) init.tpl = h.slice(2);
+    if (h.indexOf("t=") === 0) init.tpl = h.slice(2);
     else {
       var auto = null;
       try { auto = localStorage.getItem(storeKey() + "-auto"); } catch (e) {}

@@ -152,7 +152,7 @@ fn menubar(parts: &Parts) -> String {
                 c("newplan", "New plan", ""), sep(),
                 c("save", "Save in this browser", ""), c("load", "Open saved plan", ""), sep(),
                 c("import", "Import project file…", ""), c("file", "Export project file", ""), sep(),
-                c("share", "Copy share link", ""), c("copy", "Copy plan as text", ""), c("download", "Download plan", ""), sep(),
+                c("copy", "Copy plan as text", ""), c("download", "Download plan", ""), sep(),
                 c("sheet", "Install sheet", ""), c("papertpl", "Full-size paper template", ""), c("nail", "Print nail template", ""),
             ]));
             o.push_str(&menu("Edit", &[
@@ -184,7 +184,7 @@ fn menubar(parts: &Parts) -> String {
     let mut view = vec![ui("left", "Left panel", ""), ui("right", "Right panel", ""), ui("theme", "Light / dark theme", "")];
     if parts.tool == "plan" {
         view.push(sep());
-        for (k, t) in ["Step 1 · Wall", "Step 2 · Keep-out", "Step 3 · Pictures", "Step 4 · Layout"].iter().enumerate() {
+        for (k, t) in ["Step 1 · Wall", "Step 2 · Pictures", "Step 3 · Layout"].iter().enumerate() {
             view.push(mi(&format!("data-goto=\"{}\"", k + 1), t, &(k + 1).to_string()));
         }
         view.push(sep());
@@ -217,7 +217,7 @@ fn app_menu(tool: &str) -> String {
     let mut o = String::from("<details class=\"appmenu\"><summary class=\"tb-icon\" aria-label=\"Open navigation\"><svg viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" aria-hidden=\"true\"><path d=\"M2.5 4h11M2.5 8h11M2.5 12h11\"/></svg><span class=\"sr-only\">Open navigation</span></summary><nav class=\"appmenu-panel\" aria-label=\"Menu\">");
     if tool == "plan" {
         o.push_str("<p>Project</p>");
-        for (cmd, label) in [("save", "Save in this browser"), ("load", "Open saved plan"), ("import", "Import project file"), ("file", "Export project file"), ("share", "Copy share link"), ("sheet", "Install sheet")] {
+        for (cmd, label) in [("save", "Save in this browser"), ("load", "Open saved plan"), ("import", "Import project file"), ("file", "Export project file"), ("sheet", "Install sheet")] {
             let _ = write!(o, "<button type=\"button\" class=\"am-b\" data-cmd=\"{cmd}\">{label}</button>");
         }
         o.push_str("<p>Tools</p>");

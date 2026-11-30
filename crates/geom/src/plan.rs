@@ -16,11 +16,12 @@ pub struct Frame {
     pub h: f64,
     pub x: f64,
     pub y: f64,
-    /// 0 frame edge only, 1 centred sawtooth, 2 centred wire, 3 D-ring pair
-    pub hw: u8,
+    /// hooks on the back: 0 none entered yet, 1 one centred hook, 2 a mirrored pair
+    pub hooks: u8,
+    /// distance from the frame's top edge down to the hook(s)
     pub drop: f64,
+    /// with two hooks: distance from each side edge in to its hook
     pub inset: f64,
-    pub loaded: bool,
     pub locked: bool,
     pub img: String,
     /// frames sharing a group number (not 0) are selected and moved together
@@ -31,6 +32,8 @@ pub struct Frame {
     pub fstyle: u8,
     /// added from a picture file at a provisional size, still to be decided
     pub tbd: bool,
+    /// the fill area this frame belongs to (0: none)
+    pub area: u32,
 }
 
 /// Names and widths (inches) of the borders inside a frame.
@@ -57,6 +60,35 @@ pub struct Zone {
     pub clear: f64,
 }
 
+/// A part of the wall with its own frames and its own Auto fit. On a staircase
+/// the areas are usually segments of the flight, numbered from where the plan
+/// starts (bottom or top).
+#[derive(Clone)]
+pub struct Area {
+    pub id: u32,
+    pub name: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    /// a locked area keeps its frames where they are
+    pub locked: bool,
+    /// Auto fit style for this area ("best", "rows", ...)
+    pub style: String,
+    /// fixed gap in inches, or None for the suggested gap
+    pub gap: Option<f64>,
+}
+
+impl Area {
+    pub fn r(&self) -> (f64, f64, f64, f64) {
+        (self.x, self.y, self.w, self.h)
+    }
+    /// Whether a frame lies wholly inside the area.
+    pub fn holds(&self, f: &Frame) -> bool {
+        f.x >= self.x - 0.05 && f.y >= self.y - 0.05 && f.x + f.w <= self.x + self.w + 0.05 && f.y + f.h <= self.y + self.h + 0.05
+    }
+}
+
 /// The default keep distance for a kind of zone: 20 cm above furniture, 5 cm elsewhere.
 pub fn default_clear(kind: &str) -> f64 {
     if kind.eq_ignore_ascii_case("Furniture") { 20.0 / 2.54 } else { 5.0 / 2.54 }
@@ -79,6 +111,8 @@ pub struct Plan {
     pub from_ceiling: bool,
     pub frames: Vec<Frame>,
     pub zones: Vec<Zone>,
+    /// fill areas, each with its own frames and Auto fit
+    pub areas: Vec<Area>,
     pub sel: Option<u32>,
     pub multi: Vec<u32>,
     pub grid: bool,
@@ -184,6 +218,8 @@ struct Session {
     zdrag: Option<(usize, f64, f64, String)>,
     /// a guide line being dragged: (index, undo snapshot)
     ldrag: Option<(usize, String)>,
+    /// a fill area being dragged by its tab: (area id, grab offset x, y, undo snapshot)
+    adrag: Option<(u32, f64, f64, String)>,
     moved: bool,
     /// which auto-fit arrangement comes next, and the plan it produced
     af_next: usize,
@@ -199,7 +235,15 @@ thread_local! {
     static S: RefCell<Option<Session>> = const { RefCell::new(None) };
 }
 
-pub const HW_NAMES: [&str; 4] = ["Frame edge only", "Centred sawtooth", "Centred wire", "D-ring pair"];
+/// Default hook position when a frame first gets hooks: 5 cm down, 15 % in from each side.
+pub fn default_hook(f: &mut Frame) {
+    if f.drop <= 0.0 {
+        f.drop = (5.0 / 2.54_f64).min(f.h / 2.0);
+    }
+    if f.hooks == 2 && (f.inset <= 0.0 || f.inset >= f.w / 2.0 || (f.inset - 1.0).abs() < 1e-9) {
+        f.inset = ((f.w * 0.15) * 2.54).round() / 2.54;
+    }
+}
 
 pub fn size_label(w: f64, h: f64) -> String {
     format!("{} x {}", dec1(w), dec1(h))
@@ -245,6 +289,7 @@ impl Plan {
             from_ceiling: false,
             frames: vec![],
             zones: vec![],
+            areas: vec![],
             sel: None,
             multi: vec![],
             grid: true,
@@ -290,16 +335,16 @@ impl Plan {
             h,
             x,
             y,
-            hw: 0,
+            hooks: 0,
             drop: 0.0,
             inset: 1.0,
-            loaded: false,
             locked: false,
             img: String::new(),
             group: 0,
             mat: 0,
             fstyle: 0,
             tbd: false,
+            area: 0,
         });
         id
     }
@@ -450,16 +495,16 @@ impl Plan {
                 h: t - b,
                 x: l,
                 y: b,
-                hw: 0,
+                hooks: 0,
                 drop: 0.0,
                 inset: 1.0,
-                loaded: false,
                 locked: false,
                 img: String::new(),
                 group: 0,
                 mat: 0,
                 fstyle: 0,
                 tbd: false,
+                area: 0,
             });
             blocks.push((id, r - l, t - b, members));
         }
@@ -533,14 +578,22 @@ impl Plan {
     pub fn up(&self, y: f64) -> f64 {
         if self.from_ceiling { self.wh - y } else { y }
     }
-    /// The point that gets marked: the frame corner, or the hardware point.
+    /// The first point that gets marked: the hook (the left one of a pair), or
+    /// the frame corner while no hook is entered.
     pub fn mark(&self, f: &Frame) -> (f64, f64, &'static str) {
+        self.marks(f)[0]
+    }
+    /// Every point that gets marked for a frame: one per hook, or its corner.
+    pub fn marks(&self, f: &Frame) -> Vec<(f64, f64, &'static str)> {
         let top = f.y + f.h;
-        match f.hw {
-            1 => (f.x + f.w / 2.0, top - f.drop, "sawtooth hook"),
-            2 => (f.x + f.w / 2.0, top - f.drop, if f.loaded { "wire hook, measured taut" } else { "wire hook, estimated" }),
-            3 => (f.x + f.inset, top - f.drop, "left D-ring"),
-            _ => (if self.from_right { f.x + f.w } else { f.x }, top, "frame corner, no hook yet"),
+        let y = top - f.drop;
+        match f.hooks {
+            1 => vec![(f.x + f.w / 2.0, y, "hook")],
+            2 => {
+                let i = f.inset.clamp(0.0, f.w / 2.0);
+                vec![(f.x + i, y, "left hook"), (f.x + f.w - i, y, "right hook")]
+            }
+            _ => vec![(if self.from_right { f.x + f.w } else { f.x }, top, "frame corner, no hook yet")],
         }
     }
     pub fn corner_name(&self) -> &'static str {
@@ -556,7 +609,7 @@ impl Plan {
         if self.snap > 0.0 { (v / self.snap).round() * self.snap } else { v }
     }
 
-    /// The plan as project JSON, without pictures (used for undo and share links).
+    /// The plan as project JSON, without pictures (used for undo).
     pub fn to_json(&self) -> String {
         self.to_json_with(false)
     }
@@ -576,16 +629,16 @@ impl Plan {
             }
             let _ = write!(
                 o,
-                "{{\"label\":{},\"width_mm\":{},\"height_mm\":{},\"left_mm\":{},\"bottom_mm\":{},\"hardware\":{},\"drop_mm\":{},\"inset_mm\":{},\"wire_measured\":{},\"locked\":{},\"group\":{},\"mat\":{},\"frame_style\":{},\"size_to_decide\":{}{}}}",
+                "{{\"label\":{},\"width_mm\":{},\"height_mm\":{},\"left_mm\":{},\"bottom_mm\":{},\"hooks\":{},\"drop_mm\":{},\"inset_mm\":{},\"area\":{},\"locked\":{},\"group\":{},\"mat\":{},\"frame_style\":{},\"size_to_decide\":{}{}}}",
                 quote(&f.label),
                 dec2(f.w * 25.4),
                 dec2(f.h * 25.4),
                 dec2(f.x * 25.4),
                 dec2(f.y * 25.4),
-                quote(["edge", "sawtooth", "wire", "dring"][f.hw as usize]),
+                f.hooks,
                 dec2(f.drop * 25.4),
                 dec2(f.inset * 25.4),
-                f.loaded,
+                f.area,
                 f.locked,
                 f.group,
                 f.mat,
@@ -608,6 +661,25 @@ impl Plan {
                 dec2(z.x * 25.4),
                 dec2(z.y * 25.4),
                 dec2(z.clear * 25.4)
+            );
+        }
+        o.push_str("],\"areas\":[");
+        for (i, a) in self.areas.iter().enumerate() {
+            if i > 0 {
+                o.push(',');
+            }
+            let _ = write!(
+                o,
+                "{{\"id\":{},\"name\":{},\"width_mm\":{},\"height_mm\":{},\"left_mm\":{},\"bottom_mm\":{},\"locked\":{},\"style\":{}{}}}",
+                a.id,
+                quote(&a.name),
+                dec2(a.w * 25.4),
+                dec2(a.h * 25.4),
+                dec2(a.x * 25.4),
+                dec2(a.y * 25.4),
+                a.locked,
+                quote(&a.style),
+                a.gap.map(|g| format!(",\"gap_mm\":{}", dec2(g * 25.4))).unwrap_or_default()
             );
         }
         o.push_str("],\"lines\":[");
@@ -706,15 +778,18 @@ impl Plan {
             if let Some(l) = f.str("label") {
                 fr.label = l.chars().take(40).collect();
             }
-            fr.hw = match f.str("hardware") {
-                Some("sawtooth") => 1,
-                Some("wire") => 2,
-                Some("dring") => 3,
-                _ => 0,
+            // older project files name a hardware type; only the hook count matters
+            fr.hooks = match f.num("hooks") {
+                Some(n) => n.clamp(0.0, 2.0) as u8,
+                None => match f.str("hardware") {
+                    Some("sawtooth") | Some("wire") => 1,
+                    Some("dring") => 2,
+                    _ => 0,
+                },
             };
             fr.drop = mm(f.num("drop_mm")).unwrap_or(0.0);
             fr.inset = mm(f.num("inset_mm")).unwrap_or(1.0);
-            fr.loaded = f.boolean("wire_measured").unwrap_or(false);
+            fr.area = f.num("area").unwrap_or(0.0).max(0.0) as u32;
             fr.locked = f.boolean("locked").unwrap_or(false);
             fr.group = f.num("group").unwrap_or(0.0).max(0.0) as u32;
             fr.mat = f.num("mat").unwrap_or(0.0).clamp(0.0, 5.0) as u8;
@@ -733,6 +808,29 @@ impl Plan {
                 let kind = z.str("kind").unwrap_or("Zone").to_string();
                 let clear = mm(z.num("keep_mm")).unwrap_or_else(|| default_clear(&kind)).max(0.0);
                 p.zones.push(Zone { kind, w, h, x, y, clear });
+            }
+        }
+        for a in j.arr("areas") {
+            if let (Some(w), Some(h), Some(x), Some(y)) =
+                (mm(a.num("width_mm")), mm(a.num("height_mm")), mm(a.num("left_mm")), mm(a.num("bottom_mm")))
+            {
+                let id = a.num("id").unwrap_or(0.0).max(1.0) as u32;
+                p.areas.push(Area {
+                    id,
+                    name: a.str("name").map(|s| s.to_string()).unwrap_or_else(|| format!("Area {id}")),
+                    x,
+                    y,
+                    w: w.max(1.0),
+                    h: h.max(1.0),
+                    locked: a.boolean("locked").unwrap_or(false),
+                    style: a.str("style").unwrap_or("best").to_string(),
+                    gap: mm(a.num("gap_mm")),
+                });
+            }
+        }
+        for f in p.frames.iter_mut() {
+            if !p.areas.iter().any(|a| a.id == f.area) {
+                f.area = 0;
             }
         }
         for l in j.arr("lines") {
@@ -804,6 +902,7 @@ fn render(sess: &Session, out: &mut Out, with_sel: bool) {
     out.html("lp-numbers", &p.numbers_html());
     out.html("lp-tpls", &p.tpls_html());
     out.html("lp-zones", &p.zones_html());
+    out.html("lp-areas", &p.areas_html());
     out.html("lp-lines", &p.lines_html());
     out.html("lp-stairinfo", &p.stair_info_html());
     out.html("lp-frames", &p.frames_html());
@@ -940,7 +1039,7 @@ fn session_for(scene: &str) -> Session {
     let plan = if scene == "stair" { Plan::default_stair() } else { Plan::default_plan() };
     let mut plan = plan;
     plan.name = if scene == "stair" { "Staircase".into() } else { "Wall 1".into() };
-    Session { plan, undo: vec![], redo: vec![], msg: String::new(), drag: None, zdrag: None, ldrag: None, moved: false, af_next: 0, af_sig: String::new(), walls: vec![], active: 0, stacks: vec![] }
+    Session { plan, undo: vec![], redo: vec![], msg: String::new(), drag: None, zdrag: None, ldrag: None, adrag: None, moved: false, af_next: 0, af_sig: String::new(), walls: vec![], active: 0, stacks: vec![] }
 }
 
 /// The first, static state of the planner for the site generator.
@@ -1048,11 +1147,7 @@ pub fn run(prm: &Params, out: &mut Out) {
                 }
                 let data = prm.s("data");
                 if !data.is_empty() && sess.load_project(data) {
-                    sess.msg = if prm.s("restored") == "1" {
-                        "Your plan is back as you left it. File > New plan starts again.".into()
-                    } else {
-                        "Shared plan loaded.".into()
-                    };
+                    sess.msg = "Your plan is back as you left it. File > New plan starts again.".into();
                 }
                 let t = prm.s("tpl");
                 if let Some(tp) = tpl::find(t) {
@@ -1222,6 +1317,49 @@ pub fn run(prm: &Params, out: &mut Out) {
                             sess.moved = false;
                         }
                     }
+                }
+            }
+            "adown" => {
+                if let Some(id) = arg.parse::<u32>().ok() {
+                    if let Some(a) = sess.plan.areas.iter().find(|a| a.id == id) {
+                        if a.locked {
+                            sess.msg = format!("{} is locked. Unlock it to move it.", a.name);
+                        } else {
+                            let (px, py) = pointer_inches(&sess.plan, prm);
+                            sess.adrag = Some((id, px - a.x, py - a.y, snapshot.clone()));
+                            sess.moved = false;
+                        }
+                    }
+                }
+                redraw = sess.adrag.is_none();
+            }
+            "move" if sess.adrag.is_some() => {
+                // the area moves with its frames
+                let (id, ox, oy, _) = sess.adrag.clone().unwrap();
+                let (px, py) = pointer_inches(&sess.plan, prm);
+                let (ww, wh) = (sess.plan.ww, sess.plan.wh);
+                let nx = sess.plan.snapv(px - ox);
+                let ny = sess.plan.snapv(py - oy);
+                if let Some(a) = sess.plan.areas.iter_mut().find(|a| a.id == id) {
+                    let (x, y) = (nx.clamp(0.0, (ww - a.w).max(0.0)), ny.clamp(0.0, (wh - a.h).max(0.0)));
+                    let (dx, dy) = (x - a.x, y - a.y);
+                    a.x = x;
+                    a.y = y;
+                    for f in sess.plan.frames.iter_mut().filter(|f| f.area == id && !f.locked) {
+                        f.x += dx;
+                        f.y += dy;
+                    }
+                    sess.moved = true;
+                }
+            }
+            "up" if sess.adrag.is_some() => {
+                let sn = sess.adrag.take().map(|a| a.3);
+                if sess.moved {
+                    if let Some(sn) = sn {
+                        sess.undo.push(sn);
+                        sess.redo.clear();
+                    }
+                    sess.msg = "Area moved with its frames.".into();
                 }
             }
             "zdown" => {
@@ -1437,15 +1575,19 @@ pub fn run(prm: &Params, out: &mut Out) {
                         }
                         "x" if num.is_finite() => f.x = num,
                         "y" if num.is_finite() => f.y = num,
-                        "drop" if num >= 0.0 => f.drop = num,
-                        "inset" if num >= 0.0 => f.inset = num,
-                        "loaded" => f.loaded = v == "1",
+                        "drop" if num >= 0.0 => f.drop = num.min(f.h),
+                        "inset" if num >= 0.0 => f.inset = num.min(f.w / 2.0),
                         "mat" => {
                             f.mat = v.parse::<u8>().unwrap_or(0).min(5);
                             with_sel = true;
                         }
-                        "hw" => {
-                            f.hw = v.parse::<u8>().unwrap_or(0).min(3);
+                        "hooks" => {
+                            f.hooks = v.parse::<u8>().unwrap_or(0).min(2);
+                            default_hook(f);
+                            with_sel = true;
+                        }
+                        "area" => {
+                            f.area = v.parse::<u32>().unwrap_or(0);
                             with_sel = true;
                         }
                         _ => redraw = false,
@@ -1453,10 +1595,22 @@ pub fn run(prm: &Params, out: &mut Out) {
                     record = redraw;
                 }
             }
+            "hooks" => {
+                if let Some(f) = sess.plan.selected_mut() {
+                    let n = arg.parse::<u8>().unwrap_or(0).min(2);
+                    if f.hooks != n {
+                        f.hooks = n;
+                        default_hook(f);
+                        record = true;
+                    }
+                    with_sel = true;
+                }
+            }
             "hook" => {
                 if let Some(f) = sess.plan.selected_mut() {
-                    if f.hw == 0 {
-                        f.hw = 1;
+                    if f.hooks == 0 {
+                        f.hooks = 1;
+                        default_hook(f);
                         record = true;
                     }
                     with_sel = true;
@@ -1905,7 +2059,8 @@ pub fn run(prm: &Params, out: &mut Out) {
                     let i = sess.plan.idx(id).unwrap();
                     let n = &mut sess.plan.frames[i];
                     n.label = f.label.clone();
-                    n.hw = f.hw;
+                    n.hooks = f.hooks;
+                    n.area = f.area;
                     n.drop = f.drop;
                     n.inset = f.inset;
                     n.img = f.img.clone();
@@ -1964,62 +2119,203 @@ pub fn run(prm: &Params, out: &mut Out) {
                     symmetric: prm.s("sym") == "1",
                     cx: opt_len("cx"),
                     cy: opt_len("cy"),
+                    ..Default::default()
                 };
-                // only the selected frames: every other frame stays put and is avoided
-                let only: Vec<u32> = if prm.s("only") == "1" && sess.plan.multi.len() > 1 { sess.plan.multi.clone() } else { vec![] };
+                // only the selected frames, or else every frame that is not in a fill area;
+                // all other frames stay put and are avoided
+                let only: Vec<u32> = if prm.s("only") == "1" && sess.plan.multi.len() > 1 {
+                    sess.plan.multi.clone()
+                } else {
+                    sess.plan.frames.iter().filter(|f| f.area == 0).map(|f| f.id).collect()
+                };
                 let sig = format!("{}|{}|{:?}|{}", snapshot, opts.style, opts.gap, opts.rotate);
                 // pressing again on an unchanged auto-fit result moves to the next arrangement
                 let variant = if !sess.af_sig.is_empty() && sess.af_sig == sig { sess.af_next } else { 0 };
-                // grouped frames are fitted as one block that keeps its arrangement
-                let (mut proxy, blocks) = sess.plan.autofit_proxy();
-                if !only.is_empty() {
-                    for f in proxy.frames.iter_mut() {
-                        let member = only.contains(&f.id) || (f.id >= 1_000_000 && blocks.iter().any(|b| b.0 == f.id && b.3.iter().any(|m| only.contains(&m.0))));
-                        if !member {
-                            f.locked = true;
-                        }
-                    }
-                }
-                let mut res = crate::autofit::run(&proxy, variant, &opts);
-                let mut expanded = vec![];
-                for &(id, x, y, w, h) in &res.moves {
-                    if let Some((bw, bh, members)) = blocks.iter().find(|b| b.0 == id).map(|b| (b.1, b.2, &b.3)) {
-                        let turned = (w - bw).abs() > 1e-6 && (w - bh).abs() < 1e-6;
-                        for &(mid, ox, oy, mw, mh) in members {
-                            if turned {
-                                // a quarter turn of the whole group: (u, v) -> (v, bw - u)
-                                expanded.push((mid, x + oy, y + (bw - ox - mw), mh, mw));
-                            } else {
-                                expanded.push((mid, x + ox, y + oy, mw, mh));
-                            }
-                        }
-                    } else {
-                        expanded.push((id, x, y, w, h));
-                    }
-                }
-                res.moves = expanded;
-                for &(id, x, y, w, h) in &res.moves {
-                    if let Some(i) = sess.plan.idx(id) {
-                        let f = &mut sess.plan.frames[i];
-                        if (f.w - w).abs() > 1e-9 || (f.h - h).abs() > 1e-9 {
-                            if f.label == size_label(f.w, f.h) {
-                                f.label = size_label(w, h);
-                            }
-                            f.w = w;
-                            f.h = h;
-                        }
-                        f.x = x;
-                        f.y = y;
-                    }
-                }
-                if !res.moves.is_empty() {
-                    sess.plan.tpl.clear();
-                }
+                let res = fit_frames(&mut sess.plan, &opts, &only, variant);
                 sess.af_next = if res.count > 0 { (variant + 1) % res.count.max(1) } else { 0 };
                 sess.af_sig = format!("{}|{}|{:?}|{}", sess.plan.to_json(), opts.style, opts.gap, opts.rotate);
                 record = true;
                 with_sel = true;
-                sess.msg = res.message;
+                sess.msg = if only.is_empty() && !sess.plan.areas.is_empty() {
+                    "Every frame belongs to a fill area. Use Fit on an area, or Fit all areas.".into()
+                } else {
+                    res.message
+                };
+            }
+            "areafit" | "areafitall" => {
+                let ids: Vec<u32> = if cmd == "areafit" {
+                    arg.parse::<u32>().ok().into_iter().collect()
+                } else {
+                    sess.plan.areas.iter().filter(|a| !a.locked).map(|a| a.id).collect()
+                };
+                let sig = format!("{}|{}", snapshot, arg);
+                let variant = if cmd == "areafit" && !sess.af_sig.is_empty() && sess.af_sig == sig { sess.af_next } else { 0 };
+                let mut msgs = vec![];
+                let mut count = 0;
+                for id in ids {
+                    let Some(a) = sess.plan.areas.iter().find(|a| a.id == id).cloned() else { continue };
+                    if a.locked {
+                        msgs.push(format!("{} is locked. Unlock it to fit it again.", a.name));
+                        continue;
+                    }
+                    let members: Vec<u32> = sess.plan.frames.iter().filter(|f| f.area == id).map(|f| f.id).collect();
+                    if members.is_empty() {
+                        msgs.push(format!("{} has no frames yet: select frames and press Assign.", a.name));
+                        continue;
+                    }
+                    let opts = crate::autofit::FitOptions { style: a.style.clone(), gap: a.gap, bounds: Some(a.r()), fill: true, ..Default::default() };
+                    let res = fit_frames(&mut sess.plan, &opts, &members, variant);
+                    count = res.count;
+                    msgs.push(format!("{}: {}", a.name, res.message.trim_start_matches("Auto fit: ")));
+                }
+                if cmd == "areafit" {
+                    sess.af_next = if count > 0 { (variant + 1) % count.max(1) } else { 0 };
+                    sess.af_sig = format!("{}|{}", sess.plan.to_json(), arg);
+                } else {
+                    sess.af_sig.clear();
+                }
+                sess.msg = if msgs.is_empty() { "No unlocked area to fit. Add an area first.".into() } else { msgs.join(" ") };
+                record = true;
+                with_sel = true;
+            }
+            "addarea" => {
+                let id = sess.plan.areas.iter().map(|a| a.id).max().unwrap_or(0) + 1;
+                let sel = sess.plan.targets();
+                let (ww, wh) = (sess.plan.ww, sess.plan.wh);
+                let pad = 2.0;
+                // around the selected frames, or a box in the middle of the wall at eye level
+                let r = if sel.is_empty() {
+                    let (w, h) = ((ww * 0.4).round(), (wh * 0.4).min(40.0).round());
+                    ((ww - w) / 2.0, (57.0 - h / 2.0).clamp(0.0, (wh - h).max(0.0)), w, h)
+                } else {
+                    let fs: Vec<&Frame> = sess.plan.frames.iter().filter(|f| sel.contains(&f.id)).collect();
+                    let l = fs.iter().map(|f| f.x).fold(f64::MAX, f64::min) - pad;
+                    let b = fs.iter().map(|f| f.y).fold(f64::MAX, f64::min) - pad;
+                    let rr = fs.iter().map(|f| f.x + f.w).fold(f64::MIN, f64::max) + pad;
+                    let t = fs.iter().map(|f| f.y + f.h).fold(f64::MIN, f64::max) + pad;
+                    (l.max(0.0), b.max(0.0), rr.min(ww) - l.max(0.0), t.min(wh) - b.max(0.0))
+                };
+                sess.plan.areas.push(Area { id, name: format!("Area {id}"), x: r.0, y: r.1, w: r.2, h: r.3, locked: false, style: "best".into(), gap: None });
+                for f in sess.plan.frames.iter_mut().filter(|f| sel.contains(&f.id)) {
+                    f.area = id;
+                }
+                sess.msg = if sel.is_empty() {
+                    format!("Area {id} added. Drag its tab to move it, select frames and press Assign, then Fit.")
+                } else {
+                    format!("Area {id} added around the {} selected frame{}.", sel.len(), if sel.len() == 1 { "" } else { "s" })
+                };
+                record = true;
+            }
+            "segments" => {
+                // split the flight into segments, numbered from where the plan starts
+                if let (Some((a, b)), true) = (sess.plan.flight_range(), sess.plan.stair.is_some()) {
+                    let n = (prm.f("n", 2.0).round() as usize).clamp(1, 8);
+                    let from_top = prm.s("start") == "top";
+                    let (ua, ub) = {
+                        let (u1, u2) = (sess.plan.to_u(a), sess.plan.to_u(b));
+                        (u1.min(u2), u1.max(u2))
+                    };
+                    let seg = (ub - ua) / n as f64;
+                    let wh = sess.plan.wh;
+                    for f in sess.plan.frames.iter_mut() {
+                        if sess.plan.areas.iter().any(|ar| ar.id == f.area && ar.locked) {
+                            f.locked = false;
+                        }
+                        f.area = 0;
+                    }
+                    sess.plan.areas.clear();
+                    for k in 0..n {
+                        // k counts from the starting end of the flight
+                        let i = if from_top { n - 1 - k } else { k };
+                        let (u0, u1) = (ua + seg * i as f64, ua + seg * (i + 1) as f64);
+                        let (x0, x1) = (sess.plan.from_u(u0), sess.plan.from_u(u1));
+                        let r = |v: f64| (v * 2.54 * 10.0).round() / 10.0 / 2.54;
+                        let (x, w) = (r(x0.min(x1)), r((x1 - x0).abs()));
+                        let id = k as u32 + 1;
+                        sess.plan.areas.push(Area { id, name: format!("Segment {id}"), x, y: 0.0, w, h: wh, locked: false, style: "best".into(), gap: None });
+                    }
+                    let k = share_out(&mut sess.plan);
+                    sess.msg = format!(
+                        "Flight split into {n} segment{} from the {}; {k} frame{} shared out. Fit each segment, then lock it.",
+                        if n == 1 { "" } else { "s" },
+                        if from_top { "top" } else { "bottom" },
+                        if k == 1 { "" } else { "s" }
+                    );
+                    record = true;
+                }
+            }
+            "sharearea" => {
+                let k = share_out(&mut sess.plan);
+                sess.msg = format!("{k} frame{} shared out over the areas.", if k == 1 { "" } else { "s" });
+                record = true;
+            }
+            "assign" => {
+                let id = arg.parse::<u32>().unwrap_or(0);
+                let sel = sess.plan.targets();
+                let locked = sess.plan.areas.iter().any(|a| a.id == id && a.locked);
+                if sel.is_empty() {
+                    sess.msg = "Select the frames to put in this area first.".into();
+                } else if locked {
+                    sess.msg = "That area is locked. Unlock it to change its frames.".into();
+                } else {
+                    for f in sess.plan.frames.iter_mut().filter(|f| sel.contains(&f.id)) {
+                        f.area = id;
+                    }
+                    sess.msg = format!("{} frame{} assigned.", sel.len(), if sel.len() == 1 { "" } else { "s" });
+                    record = true;
+                    with_sel = true;
+                }
+            }
+            "arealock" => {
+                if let Some(id) = arg.parse::<u32>().ok() {
+                    if let Some(a) = sess.plan.areas.iter_mut().find(|a| a.id == id) {
+                        a.locked = !a.locked;
+                        let (lk, name) = (a.locked, a.name.clone());
+                        for f in sess.plan.frames.iter_mut().filter(|f| f.area == id) {
+                            f.locked = lk;
+                        }
+                        sess.msg = if lk { format!("{name} locked: its frames stay where they are.") } else { format!("{name} unlocked.") };
+                        record = true;
+                        with_sel = true;
+                    }
+                }
+            }
+            "delarea" => {
+                if let Some(id) = arg.parse::<u32>().ok() {
+                    if let Some(i) = sess.plan.areas.iter().position(|a| a.id == id) {
+                        let lk = sess.plan.areas[i].locked;
+                        sess.plan.areas.remove(i);
+                        for f in sess.plan.frames.iter_mut().filter(|f| f.area == id) {
+                            f.area = 0;
+                            if lk {
+                                f.locked = false;
+                            }
+                        }
+                        record = true;
+                        with_sel = true;
+                    }
+                }
+            }
+            "area" => {
+                // edit an area from its fields
+                if let Some(id) = arg.parse::<u32>().ok() {
+                    let name = prm.s("name");
+                    let raw = prm.s("value").to_string();
+                    let v = to_in(prm.f("value", f64::NAN), cm);
+                    if let Some(a) = sess.plan.areas.iter_mut().find(|a| a.id == id) {
+                        match name {
+                            "x" if v.is_finite() => a.x = v,
+                            "y" if v.is_finite() => a.y = v,
+                            "w" if v > 0.0 => a.w = v,
+                            "h" if v > 0.0 => a.h = v,
+                            "style" => a.style = raw,
+                            "gap" => a.gap = if raw.trim().is_empty() { None } else { Some(v.max(0.0)) },
+                            "label" => a.name = raw.chars().take(30).collect(),
+                            _ => {}
+                        }
+                        record = true;
+                    }
+                }
             }
             "rotate" => {
                 let ids: Vec<u32> = if sess.plan.multi.len() > 1 { sess.plan.multi.clone() } else { sess.plan.sel.into_iter().collect() };
@@ -2037,9 +2333,8 @@ pub fn run(prm: &Params, out: &mut Out) {
                         std::mem::swap(&mut f.w, &mut f.h);
                         f.x = ((cx - f.w / 2.0) * 16.0).round() / 16.0;
                         f.y = ((cy - f.h / 2.0) * 16.0).round() / 16.0;
-                        if f.hw == 3 {
-                            f.inset = f.inset.min(f.w / 2.0);
-                        }
+                        f.inset = f.inset.min(f.w / 2.0);
+                        f.drop = f.drop.min(f.h);
                         turned += 1;
                     }
                 }
@@ -2079,11 +2374,6 @@ pub fn run(prm: &Params, out: &mut Out) {
                 out.action("download", &format!("wall-plan.json\x1d{pj}"));
                 redraw = false;
             }
-            "share" => {
-                let pj = sess.project_json(false);
-                out.action("share", &pj);
-                sess.msg = "Share link copied. It holds the whole plan; nothing is uploaded.".into();
-            }
             "copy" => {
                 out.action("copy", &sess.plan.plan_text());
                 sess.msg = "Plan copied.".into();
@@ -2105,8 +2395,9 @@ pub fn run(prm: &Params, out: &mut Out) {
         }
         // Linear mode keeps frames on the stair baseline; moving a frame by hand switches to Planner
         if sess.plan.stair.is_some() && sess.plan.linear_on {
-            let manual = matches!(cmd, "key" | "al_l" | "al_c" | "al_r" | "al_t" | "al_m" | "al_b" | "dist_h" | "dist_v" | "autofit")
-                || (cmd == "field" && matches!(prm.s("name"), "x" | "y"));
+            let manual = matches!(cmd, "key" | "al_l" | "al_c" | "al_r" | "al_t" | "al_m" | "al_b" | "dist_h" | "dist_v" | "autofit" | "areafit" | "areafitall")
+                || (cmd == "field" && matches!(prm.s("name"), "x" | "y"))
+                || (cmd == "move" && sess.adrag.is_some());
             if manual {
                 sess.plan.linear_on = false;
                 out.action("toggle", "mode:planner");
@@ -2136,6 +2427,95 @@ pub fn run(prm: &Params, out: &mut Out) {
             render(sess, out, with_sel);
         }
     });
+}
+
+/// Run Auto fit on `movable` frames (the others stay put and are avoided),
+/// keeping groups together, and move the frames to the result.
+fn fit_frames(plan: &mut Plan, opts: &crate::autofit::FitOptions, movable: &[u32], variant: usize) -> crate::autofit::FitResult {
+    // grouped frames are fitted as one block that keeps its arrangement
+    let (mut proxy, blocks) = plan.autofit_proxy();
+    for f in proxy.frames.iter_mut() {
+        let member = movable.contains(&f.id) || (f.id >= 1_000_000 && blocks.iter().any(|b| b.0 == f.id && b.3.iter().any(|m| movable.contains(&m.0))));
+        if !member {
+            f.locked = true;
+        }
+    }
+    let mut res = crate::autofit::run(&proxy, variant, opts);
+    let mut expanded = vec![];
+    for &(id, x, y, w, h) in &res.moves {
+        if let Some((bw, bh, members)) = blocks.iter().find(|b| b.0 == id).map(|b| (b.1, b.2, &b.3)) {
+            let turned = (w - bw).abs() > 1e-6 && (w - bh).abs() < 1e-6;
+            for &(mid, ox, oy, mw, mh) in members {
+                if turned {
+                    // a quarter turn of the whole group: (u, v) -> (v, bw - u)
+                    expanded.push((mid, x + oy, y + (bw - ox - mw), mh, mw));
+                } else {
+                    expanded.push((mid, x + ox, y + oy, mw, mh));
+                }
+            }
+        } else {
+            expanded.push((id, x, y, w, h));
+        }
+    }
+    res.moves = expanded;
+    for &(id, x, y, w, h) in &res.moves {
+        if let Some(i) = plan.idx(id) {
+            let f = &mut plan.frames[i];
+            if (f.w - w).abs() > 1e-9 || (f.h - h).abs() > 1e-9 {
+                if f.label == size_label(f.w, f.h) {
+                    f.label = size_label(w, h);
+                }
+                f.w = w;
+                f.h = h;
+                f.inset = f.inset.min(f.w / 2.0);
+            }
+            f.x = x;
+            f.y = y;
+        }
+    }
+    if !res.moves.is_empty() {
+        plan.tpl.clear();
+    }
+    res
+}
+
+/// Share the frames that are in no locked area out over the unlocked areas, in
+/// list order, each area taking a share of the frame widths in proportion to
+/// its own width. Areas are filled in their numbered order (on a staircase,
+/// from the end the plan starts at). Returns how many frames were shared out.
+fn share_out(plan: &mut Plan) -> usize {
+    let open: Vec<(u32, f64)> = plan.areas.iter().filter(|a| !a.locked).map(|a| (a.id, a.w)).collect();
+    if open.is_empty() {
+        return 0;
+    }
+    let locked: Vec<u32> = plan.areas.iter().filter(|a| a.locked).map(|a| a.id).collect();
+    let ids: Vec<u32> = plan.frames.iter().filter(|f| !locked.contains(&f.area) && !f.locked).map(|f| f.id).collect();
+    for f in plan.frames.iter_mut().filter(|f| ids.contains(&f.id)) {
+        f.area = 0;
+    }
+    let total_w: f64 = open.iter().map(|a| a.1).sum::<f64>().max(1.0);
+    let frame_w: f64 = ids.iter().filter_map(|id| plan.idx(*id)).map(|i| plan.frames[i].w).sum();
+    let mut k = 0;
+    let mut acc = 0.0;
+    let mut bound = 0.0;
+    for (ai, (aid, aw)) in open.iter().enumerate() {
+        bound += aw / total_w * frame_w;
+        let last = ai + 1 == open.len();
+        let left = open.len() - ai - 1;
+        while k < ids.len() {
+            let i = plan.idx(ids[k]).unwrap();
+            let w = plan.frames[i].w;
+            // move on once this area has its share, but leave every later area at least one frame
+            let frames_left = ids.len() - k;
+            if !last && (acc + w / 2.0 > bound || frames_left <= left) && plan.frames.iter().any(|f| f.area == *aid && ids.contains(&f.id)) {
+                break;
+            }
+            plan.frames[i].area = *aid;
+            acc += w;
+            k += 1;
+        }
+    }
+    k
 }
 
 fn restore(sess: &mut Session, json: &str) {

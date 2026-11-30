@@ -186,8 +186,8 @@ fn groups_box_select_limit_keep_and_winders() {
     let o = plan("cmd=autofit");
     println!("zone+limit autofit: {}", msg(&o));
     assert!(ok(&o), "{}", o.get("lp-fit"));
-    // flow badges
-    assert!(o.get("fl-b2").contains("1 zone"), "{}", o.get("fl-b2"));
+    // flow badges: keep-out zones are part of the wall step
+    assert!(o.get("fl-b1").contains("1 zone"), "{}", o.get("fl-b1"));
     assert!(o.get("lp-frames").contains("frow"));
     // stair with winder turns: no flat landing
     plan("cmd=init\nscene=stair");
@@ -307,7 +307,7 @@ fn snapping_list_editing_quantity_projects_photo_and_options() {
     // stair marks show the height above the step
     let o = plan("cmd=init\nscene=stair");
     assert!(o.get("lp-marks").matches("<td>").count() >= 5 * 5, "five columns per stair mark row");
-    assert!(o.get("lp-marks").contains("sawtooth"), "stair frames default to hooks");
+    assert!(o.get("lp-marks").contains("<small>hook</small>"), "stair frames default to one hook");
 }
 
 #[test]

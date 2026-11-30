@@ -66,5 +66,8 @@ See [docs/building.md](docs/building.md) for the toolchain setup.
 | Datum | The bottom-left corner of the wall. Every position in the planner is measured from it. |
 | Keep-clear zone | An area such as a switch, a door or furniture that frames must not cover. |
 | Auto fit | Arranges every unlocked frame in one tidy layout. Press it again for the next option. |
+| Fill area | A part of the wall with its own frames and its own Auto fit, which fills it. A locked area keeps its frames in place. |
+| Segment | A fill area that covers part of a staircase flight. Segments are numbered from the end where the plan starts (bottom or top). |
+| Hooks | Where a frame hangs: none yet, one centred hook, or a mirrored pair. Set by "down from the top" and "in from each side". Only the position counts, not the hanger type. |
 | Climb coordinate | On a staircase, the distance along the stairs from where they start (`u`). |
 | Reading page | A page that only has text, such as `/ideas` or a placeholder guide. |

@@ -8,14 +8,14 @@ btn = How calculations work | /methodology
 
 @cards
 Canonical millimetres | Switch inches and cm without changing the physical plan.
-Hardware is explicit | Frame edge, sawtooth, wire, or a measured D-ring pair.
+Hooks are explicit | One centred hook or a mirrored pair, placed from your own measurements.
 Fit is a gate | Overflow, frame collisions and keep-clear zones stay visible.
 Local by default | Projects, artwork images and browser saves stay on this device.
 
 @band
 Output boundary | Measured does not mean guessed.
 
-Without hardware inputs, the export is deliberately labelled a frame-edge layout plan. A sawtooth or D-ring point is worked out only from offsets you enter, and a wire stays marked as estimated unless its drop was measured under load.
+Without hook positions, the export is deliberately labelled a frame-edge layout plan. A nail point is worked out only from the distances you enter: down from the frame top, and in from each side for a pair of hooks.
 
 @bandlinks
 Calculation methodology | /methodology
@@ -41,10 +41,15 @@ A horizontal gap only counts between frames whose vertical projections overlap b
 
 Coverage is the width of the arrangement's bounding box divided by the wall width, and the same for height. Adding frame widths together would count stacked rows twice and claim that a two-row grid covers more wall than it does. The centre height reported from the floor is the middle of that same bounding box.
 
-@section Frame edges versus hardware marks
-A rectangle on a wall is not a nail. Frame-edge coordinates need nothing but the wall and the frames, so they are always available. A hook or drill point also needs the hardware type and its measured offsets, which only you can take from the frame in front of you.
+@section Frame edges versus nail marks
+A rectangle on a wall is not a nail. Frame-edge coordinates need nothing but the wall and the frames, so they are always available. A nail point also needs where the frame's hook sits, which only you can measure on the frame in front of you.
 
-Choose a centred sawtooth, a centred wire or a D-ring pair, and enter the measured drop from the top edge of the frame, plus the side inset for D-rings. Until every frame has valid offsets, the export stays labelled as a frame-edge layout plan rather than a hardware mark map. A wire point is shown as estimated unless you confirm its drop was measured pulled tight, because a slack wire reading is the most common reason a picture ends up hanging low.
+The kind of hanger does not matter, only where it catches. Pick one hook for a sawtooth, a wire or any single centred hanger, or two hooks for a pair of D-rings or two sawtooth hangers. Then enter the distance from the top edge of the frame down to the hook, and for a pair, the distance in from each side; the inspector draws the back of the frame so you can check it. Measure a wire pulled up tight, the way it will hang: a slack reading is the most common reason a picture ends up hanging low. Until every frame has its hooks, the export stays labelled as a frame-edge layout plan rather than a nail map.
+
+@section Fill areas: plan the wall in parts
+A large wall is easier to plan in parts. In the Layout step, add a fill area around some frames, or add an empty one and assign frames to it. Each area has its own Auto fit style and gap, and its Fit button arranges only that area's frames so that they fill the area as far as their real sizes allow, with wider gaps if that helps. Press Fit again for another arrangement.
+
+When an area looks right, lock it. Its frames stay exactly where they are while you fit the other areas or the rest of the wall; the main Auto fit only moves frames that belong to no area. Drag an area by its tab to move it together with its frames.
 
 @section Local by default
 Artwork images you attach are read by the browser into the current project. There is no upload endpoint, no account, no email sign-up and no cloud storage in this version. Save local keeps the project in this browser; Project file downloads portable JSON that you can move between devices or keep as a backup.
@@ -68,7 +73,7 @@ Yes. Full-size paper template prints every frame at real size with its number an
 Every distance is measured from the wall's bottom-left corner: across from the left edge and up from the floor. Marking from one fixed corner stops small errors from adding up along a row.
 
 ? Can the planner tell me where to drill?
-Only once you enter each frame's hardware type and measured drop. Until then it gives frame-edge coordinates and says so.
+Only once you enter where each frame's hook sits: one centred hook or a pair, measured from the top and the sides. Until then it gives frame-edge coordinates and says so.
 
 @keep
 Picture hanging calculator | /hanging-calculator
