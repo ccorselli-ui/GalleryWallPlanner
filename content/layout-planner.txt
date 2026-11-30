@@ -1,0 +1,77 @@
+title = Gallery Wall Layout Generator & Planner
+desc = Plan a gallery wall from a bottom-left floor datum: arrange real frame sizes, check collisions and coverage, export frame-edge or hardware coordinates.
+eyebrow = Gallery wall layout generator
+h1 = A gallery wall layout planner that shows its work.
+lede = Enter your wall and the frames you really own. Arrange them from a bottom-left floor datum, check collisions and coverage, then export frame-edge coordinates, or a hardware mark map once every offset is measured.
+btn = Start planning | #planner | dark
+btn = How calculations work | /methodology
+
+@cards
+Canonical millimetres | Switch inches and cm without changing the physical plan.
+Hardware is explicit | Frame edge, sawtooth, wire, or a measured D-ring pair.
+Fit is a gate | Overflow, frame collisions and keep-clear zones stay visible.
+Local by default | Projects, artwork images and browser saves stay on this device.
+
+@band
+Output boundary | Measured does not mean guessed.
+
+Without hardware inputs, the export is deliberately labelled a frame-edge layout plan. A sawtooth or D-ring point is worked out only from offsets you enter, and a wire stays marked as estimated unless its drop was measured under load.
+
+@bandlinks
+Calculation methodology | /methodology
+Local image and analytics privacy | /privacy
+Report a calculation issue | /contact
+
+@section How the gallery wall layout generator works
+Begin with the wall you actually have. Width and height are stored in millimetres, so switching the display between inches and centimetres only changes formatting and input conversion; the geometry underneath never moves. The canvas keeps the wall's real aspect ratio, which is why a 120 by 40 inch hallway strip looks like a strip and not like a square.
+
+Add frames either by picking a standard size, entering custom dimensions, or applying one of the five dimensioned templates. Each frame is stored as a left edge, a bottom edge, a width and a height, all measured from the wall's bottom-left corner. That origin is the point of the whole tool: the height you read is a real distance above the floor, not a position on a screen.
+- Standard sizes from 5 x 7 up to 24 x 18 inches, plus any custom size
+- Drag with a mouse or a finger; select and nudge with the arrow keys for measured movement
+- Snap step is yours to choose, from 0.1 in upward
+- Align, distribute, lock, duplicate, undo and redo across a selection
+
+@section Fit is a gate, not a suggestion
+Plenty of layout tools will quietly let two frames overlap or let one hang off the wall. This one treats both as errors and says so. Each frame is checked against all four wall edges and against every other frame, and an overlap is reported as a collision instead of being recorded as a gap of zero.
+
+You can also add keep-clear zones for the things that really limit a wall: a window, a door swing, the top of a sofa, a socket, or a patch you cannot drill. Auto fit respects those zones and any frames you have locked, and it tells you when a piece could not be placed rather than dropping it somewhere that does not work.
+
+@section Gaps and coverage, measured properly
+A horizontal gap only counts between frames whose vertical projections overlap by at least 45 percent of the shorter frame, and vertical gaps use the same rule sideways. The gap you see reported is therefore the gap between real neighbours, not between two frames that happen to sit next to each other in a list but hang on different rows.
+
+Coverage is the width of the arrangement's bounding box divided by the wall width, and the same for height. Adding frame widths together would count stacked rows twice and claim that a two-row grid covers more wall than it does. The centre height reported from the floor is the middle of that same bounding box.
+
+@section Frame edges versus hardware marks
+A rectangle on a wall is not a nail. Frame-edge coordinates need nothing but the wall and the frames, so they are always available. A hook or drill point also needs the hardware type and its measured offsets, which only you can take from the frame in front of you.
+
+Choose a centred sawtooth, a centred wire or a D-ring pair, and enter the measured drop from the top edge of the frame, plus the side inset for D-rings. Until every frame has valid offsets, the export stays labelled as a frame-edge layout plan rather than a hardware mark map. A wire point is shown as estimated unless you confirm its drop was measured pulled tight, because a slack wire reading is the most common reason a picture ends up hanging low.
+
+@section Local by default
+Artwork images you attach are read by the browser into the current project. There is no upload endpoint, no account, no email sign-up and no cloud storage in this version. Save local keeps the project in this browser; Project file downloads portable JSON that you can move between devices or keep as a backup.
+
+Prepare to hang turns a finished plan into a phone-friendly marking checklist, ordered from the wall's left datum, with tick boxes that stay in this browser. The install sheet adds the same marking order, a summary of hardware marks and 4 inch and 10 centimetre calibration bars. The full-size paper template prints each frame at real size across Letter or A4 sheets, with its number, its wall position and its measured nail point. Print at 100 percent or Actual size, check the bars against a tape, and only then trust anything measured off the paper.
+
+@faq Gallery wall planner FAQ
+? Is this gallery wall planner free?
+Yes. Planning, checking, saving in your browser and printing the install sheet are all free, and no account is needed.
+
+? Can I use my own photos in the planner?
+Yes. Attach an image to any frame and it is shown on the canvas. It is read locally by your browser and never uploaded.
+
+? Does the planner work on a phone?
+Yes. Frames can be dragged with a finger, and every position can also be typed into the selected frame fields for exact numbers.
+
+? Can I print a full-size template from the planner?
+Yes. Full-size paper template prints every frame at real size with its number and position. Print at 100 percent and check the calibration bars first.
+
+? What is the bottom-left origin and why does it matter?
+Every distance is measured from the wall's bottom-left corner: across from the left edge and up from the floor. Marking from one fixed corner stops small errors from adding up along a row.
+
+? Can the planner tell me where to drill?
+Only once you enter each frame's hardware type and measured drop. Until then it gives frame-edge coordinates and says so.
+
+@keep
+Picture hanging calculator | /hanging-calculator
+Layouts by frame count | /layouts
+Dimensioned templates | /templates
+Staircase planner | /staircase

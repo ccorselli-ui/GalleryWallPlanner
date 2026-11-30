@@ -1,0 +1,139 @@
+title = Gallery Wall Ideas: Rooms, Layouts and Frame Counts
+desc = Gallery wall ideas sorted by room, layout shape, frame count, palette and wall size, each with the measurement that decides it.
+eyebrow = Gallery wall ideas
+h1 = Gallery wall ideas, organised by room and layout
+lede = Most gallery wall ideas fall apart at the measuring stage, not the choosing stage. This hub sorts arrangements five ways: by room, layout shape, frame count, palette and wall size, and gives the dimension that decides each one. Start from whichever matches your wall, then take the numbers into the planner.
+btn = Open the planner | /layout-planner | dark
+btn = Spacing and height rules | /spacing-guide
+reviewed = 2026-07-25
+toc = yes
+
+@section Start with three numbers, not a mood board
+Before an idea is worth saving, measure three things: the usable wall width between trim or corners, the width of the furniture below it, and the height of the highest fixed obstruction. Those numbers rule out most arrangements straight away. A 42 inch pier wall cannot hold a nine-frame salon, and an 84 inch sofa wall looks thin under three 8 x 10 frames however good the prints are.
+
+The second decision is coverage. A group whose width is 55 to 70 percent of the wall width usually looks deliberate. Below about 40 percent it floats; above 80 percent it crowds the trim. The planner reports width and height coverage from the arrangement bounding box, so an idea can be tested in numbers before a single frame is bought.
+
+@section Ideas by room
+Rooms set the constraint before style does. The living room guide works from sofa width and sight lines; the bedroom guide works from headboard width and the calm you want above a pillow; the hallway guide assumes the wall is seen on the move, so a steady centre height matters more than an interesting outline. The dining room guide starts from the table or sideboard rather than the wall.
+
+Two rooms have limits the others do not. The home office page deals with monitor clearance and what a webcam shows behind your head. The bathroom page handles humidity, drilling tiles and narrow walls. The staircase guide is the only one with a rising centre line, driven by the measured rise, run and climbing direction instead of one hanging height.
+
+@section Ideas by layout shape
+Five shapes are worth planning around. A grid repeats one frame size and one gap. A salon mixes sizes around an anchor piece. A balanced layout puts a large piece in the middle with smaller ones stepping outwards. A linear row holds one centre height along a long wall. A stair sequence climbs with the steps. The arrangements guide compares them; the grid page has the exact arithmetic.
+
+The five dimensioned templates map onto those shapes: Quiet grid, Collected salon, Anchor balance, Gallery line and Rising rhythm. Each is drawn on a 96 x 60 inch canonical wall, then scaled uniformly to your wall and centred as a group, so the proportions survive the change of scale even when the actual sizes do not.
+
+@section Ideas by frame count
+Frame count stands in for wall width. Three frames suit 30 to 44 inches of usable width, four suit 40 to 60 inches in a row, five give a balanced centre on a sofa wall, and six or seven start to need 70 inches or more unless they stack into two rows. The 3, 4, 5, 6 and 7 frame layout pages give positions, not just suggestions.
+
+Odd counts make centring easy because one piece sits on the centre line. Even counts put the centre line in a gap, which is fine on a grid and awkward in a loose cluster. The trade-off is room to grow: an odd balanced group resists later additions, while a grid can gain a whole column or row without redrawing anything.
+
+@section Ideas by palette and frame finish
+Palette pages cover the six directions people actually look for: modern, minimalist, eclectic, black and white, family photos and mixed frames. The practical rule across all of them is repetition. Stick to three frame finishes at most and use each one at least twice, otherwise a single unrepeated finish looks like an accident rather than a choice.
+
+Mats do more work than frames. A consistent mat colour and mat width across mixed frame sizes will hold a group together even when the mouldings differ. Wider mats also buy spacing without buying wall: a 2 inch mat around an 8 x 10 print makes a 12 x 14 frame, which changes the whole arithmetic of a small wall.
+
+@section Ideas by wall size
+Walls under about 48 inches wide need their own rules, covered on the small walls page: fewer pieces, gaps tightened to 1.5 to 2 inches, and 4 to 6 inches kept clear of the trim on each side. A 42 inch wall leaves roughly 30 to 34 inches of usable width, which is three 8 x 10 frames in a row with 1.5 inch gaps and nothing more.
+
+Large walls fail the other way. Ten small frames on a 120 inch wall read as scatter. Either go up a size, using 16 x 20 and 20 x 24 pieces, or build a denser salon with a firm outer edge. The size guide pairs wall widths with frame combinations, and the frame sets page covers what to buy once the sizes are settled.
+
+@section Ideas that have to work around something
+Four situations are geometry problems more than style problems. The above couch page sizes the group at about two-thirds of the sofa and keeps 6 to 10 inches clear above its back. The above bed page works from the headboard width and an 8 to 12 inch clearance, and deals with weight over pillows. The around TV page treats the screen as a fixed rectangle the group must respect, including the mount's swing and any cable run. The mirror page treats the mirror as the anchor and explains why a round mirror takes up a square in any layout made of rectangles. Start from those pages when something fixed is already on the wall.
+
+@section From an idea to marks on the wall
+Once a shape is chosen, what is left is measuring. Enter the wall and frame sizes in the planner, add windows, doors, furniture, sockets and no-drill zones as obstacles, and let the fit check flag overflow, collisions and obstacle crossings. Lock anything already on the wall so auto fit places the rest around it, then print the install sheet at 100 percent and check the 4 inch and 10 centimetre calibration bars.
+
+@aside-section Every idea on this site
+Five entry points into the same measured model. Pick whichever one your wall already decides for you.
+### By room | The room sets the limits before style does.
++ Living room | /living-room
++ Bedroom | /bedroom
++ Staircase | /staircase
++ Hallway | /hallway
++ Dining room | /dining-room
+### By what is already on the wall | A sofa, headboard, screen or mirror already fixed in place.
++ Above a couch | /above-couch
++ Above a bed | /above-bed
++ Around a TV | /around-tv
++ With a mirror | /with-mirror
++ Home office gallery wall behind a desk | /home-office
++ Bathroom gallery wall: what survives the humidity | /bathroom
++ Walls under 48 inches | /small-walls
++ A strict grid | /grid-layout
++ Photo collage wall | /photo-collage-wall
+### By frame count | Two measured arrangements for each count, with coordinates.
++ 2 frames | /layouts/2
++ 3 frames | /layouts/3
++ 4 frames | /layouts/4
++ 5 frames | /layouts/5
++ 6 frames | /layouts/6
++ 7 frames | /layouts/7
++ 8 frames | /layouts/8
++ 9 frames | /layouts/9
++ All frame counts | /layouts
+### By palette and finish | Six directions, each with its own measurement table.
++ Modern gallery wall | /styles/modern
++ Minimalist gallery wall | /styles/minimalist
++ Eclectic gallery wall | /styles/eclectic
++ Black and white gallery wall | /styles/black-white
++ Family photo gallery wall | /styles/family-photos
++ Mixed frame gallery wall | /styles/mixed-frames
+### Measure and plan | The arithmetic behind every idea above.
++ Gallery wall layout planner | /layout-planner
++ Picture hanging calculator | /hanging-calculator
++ Dimensioned templates | /templates
++ How to hang one | /how-to-hang
++ Hanging without nails | /hang-without-nails
++ How high to hang pictures | /how-high-to-hang-pictures
++ Spacing and gaps | /spacing-guide
++ Arrangement patterns | /arrangements
++ Choosing a frame set | /frame-sets
++ Frame sizes by wall width | /size-guide
++ Picture frame sizes chart | /picture-frame-sizes
++ Standard poster sizes chart | /poster-sizes
++ Hanging heavy pictures & mirrors | /how-to-hang-heavy-pictures
++ Hanging canvas art & sizes | /how-to-hang-canvas
+
+@table Measurement reference
+Measurement | Value | Why
+Sensible width coverage | 55 to 70 percent | Width of the group's outer box divided by wall width
+Default gap between frames | 2 to 3 inches | 1.5 to 2 inches for frames under 8 inches wide
+Common visual centre | 57 to 60 inches | A starting convention, overruled by furniture
+Usable width on a 42 inch wall | 30 to 34 inches | After keeping 4 to 6 inches clear of each edge
+Frames for a 40 to 60 inch row | 4 pieces | 11 x 14 frames with 2 to 3 inch gaps
+Frame finishes in one group | 3 maximum | Each finish used at least twice
+Canonical template wall | 96 x 60 inches | Templates scale evenly from here to your wall
+@note Starting points, not rules. Verify every dimension against your own wall, furniture and hardware before drilling.
+
+@faq Frequently asked questions
+? What is the best gallery wall layout for beginners?
+A grid or a single row: one frame size, one gap, and nothing to judge by eye. Both are easy to mark from a single corner.
+
+? How many pictures should be in a gallery wall?
+As many as it takes to cover 55 to 70 percent of the wall width. That is usually three to five on a small wall and six to nine on a large one.
+
+? How do I choose a gallery wall layout for my room?
+Measure the usable wall width, the furniture below and any fixed obstruction first. Those three numbers rule most layouts in or out.
+
+? How much of the wall should a gallery wall cover?
+Around 55 to 70 percent of the width. Less looks lost; more crowds the corners and trim.
+
+? How do I make a gallery wall look considered rather than cluttered?
+Repeat things: one gap, a firm outer edge, at most three frame finishes each used twice, and one mat colour throughout.
+
+? Where should a gallery wall start on the wall?
+At a measured datum: the group's centre at 57 to 60 inches in open rooms, or 6 to 12 inches above the furniture below it.
+
+? Can I mix photo sizes on a gallery wall?
+Yes. Anchor the group with the largest piece and keep the gaps between neighbours the same.
+
+@cta Turn this into measured coordinates | Open the planner with this wall already scaled, then export frame-edge or hardware coordinates. | Open the planner | /layout-planner
+
+@keep
+Gallery wall layout generator | /layout-planner
+Gallery wall template | /templates
+Gallery wall layout ideas | /arrangements
+Gallery wall size guide | /size-guide
+Gallery wall above a couch | /above-couch
+Gallery wall with a mirror | /with-mirror

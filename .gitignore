@@ -1,0 +1,13 @@
+# build output (rebuilt by build.sh / desktop/build-mac.sh)
+target/
+dist/
+desktop/target/
+desktop/out/
+desktop/gen/
+tools/imgcrop/target/
+
+# project-local Rust toolchain (see docs/building.md)
+.toolchain/
+
+# macOS
+.DS_Store

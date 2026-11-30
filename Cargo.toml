@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = ["crates/geom", "crates/planner", "crates/site"]
+exclude = ["tools/imgcrop", "desktop"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "none"

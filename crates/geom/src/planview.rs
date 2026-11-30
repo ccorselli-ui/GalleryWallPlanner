@@ -1,0 +1,940 @@
+//! Drawing and HTML for the layout planner.
+
+use crate::fmt::{input_val, len_html, len_text, unit_word};
+use crate::plan::{size_label_u, Plan, HW_NAMES};
+use crate::svg::Plot;
+use crate::{esc, tpl};
+use std::fmt::Write;
+
+impl Plan {
+    pub fn canvas(&self) -> String {
+        let pl = Plot::new(self.ww, self.wh, self.view_w, self.view_h, self.cm, true);
+        let (tw, th) = (pl.tw(), pl.th());
+        let px = |v: f64| v / tw * 100.0;
+        let py = |v: f64| v / th * 100.0;
+        // the stage never grows past its drawn size, so rulers and labels keep their size on small walls
+        let mut o = format!("<div class=\"lp-stage\" style=\"width:{:.0}px\">", pl.tw());
+        o.push_str(&pl.open("plot lp-svg", "id=\"lp-svgel\" aria-hidden=\"true\""));
+        o.push_str(&pl.paper(self.grid));
+        if !self.photo.is_empty() {
+            // the photo at its own position and scale, clipped to the wall
+            let (x, y, w, h) = self.photo_rect.unwrap_or((0.0, 0.0, self.ww, self.wh));
+            let _ = write!(
+                o,
+                "<clipPath id=\"photoclip\"><rect x=\"{:.1}\" y=\"0\" width=\"{:.1}\" height=\"{:.1}\"/></clipPath><image clip-path=\"url(#photoclip)\" href=\"{}\" x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" preserveAspectRatio=\"none\" opacity=\"0.55\"/>",
+                pl.lx,
+                pl.pw,
+                pl.ph,
+                esc(&self.photo),
+                pl.x(x),
+                pl.y(y + h),
+                w * pl.s(),
+                h * pl.s()
+            );
+        }
+        let s = pl.s();
+        let (tw0, th0) = (pl.tw(), pl.th());
+        let pxp = |v: f64| v / tw0 * 100.0;
+        let pyp = |v: f64| v / th0 * 100.0;
+        let mut overlays = String::new();
+        // keep-out zones: their keep distance on the wall, and draggable overlays
+        for z in &self.zones {
+            let k = z.keep();
+            let _ = write!(
+                o,
+                "<rect class=\"zkeep\" x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"3\"/>",
+                pl.x(k.0),
+                pl.y(k.1 + k.3),
+                k.2 * s,
+                k.3 * s
+            );
+        }
+        // upper hanging limit, with the wall above it shaded
+        if self.limit.is_some() {
+            let mut xs = vec![0.0, self.ww];
+            xs.extend(self.profile_breaks_x().into_iter().filter(|v| *v > 0.0 && *v < self.ww));
+            xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let mut line = String::new();
+            for x in &xs {
+                // not clamped to the wall top: the clip keeps the true angle on every segment
+                let y = self.limit_y(*x).unwrap_or(self.wh);
+                let _ = write!(line, "{:.1},{:.1} ", pl.x(*x), pl.y(y));
+            }
+            let _ = write!(
+                o,
+                "<clipPath id=\"limclip\"><rect x=\"{:.1}\" y=\"0\" width=\"{:.1}\" height=\"{:.1}\"/></clipPath><g clip-path=\"url(#limclip)\"><polygon class=\"limfill\" points=\"{line}{:.1},{:.1} {:.1},{:.1}\"/><polyline class=\"limline\" fill=\"none\" points=\"{line}\"/></g>",
+                pl.lx,
+                pl.pw,
+                pl.ph,
+                pl.x(self.ww),
+                -10000.0,
+                pl.x(0.0),
+                -10000.0
+            );
+            let lx = self.ww * 0.04;
+            let ly = self.limit_y(lx).unwrap_or(self.wh).min(self.wh);
+            let _ = write!(o, "<text class=\"limlbl\" x=\"{:.1}\" y=\"{:.1}\">Upper limit</text>", pl.x(lx), (pl.y(ly) - 5.0).max(12.0));
+        }
+        for (i, z) in self.zones.iter().enumerate() {
+            let _ = write!(
+                overlays,
+                "<button type=\"button\" class=\"zb\" data-zone=\"{i}\" aria-label=\"{} zone, drag to move\" style=\"left:{:.3}%;top:{:.3}%;width:{:.3}%;height:{:.3}%\"><span>{}</span></button>",
+                esc(&z.kind),
+                pxp(pl.x(z.x)),
+                pyp(pl.y(z.y + z.h)),
+                pxp(z.w * s),
+                pyp(z.h * s),
+                esc(&z.kind)
+            );
+        }
+        // staircase, handrail, corners
+        if let Some(st) = &self.stair {
+            let prof = self.profile_u();
+            // stepped outline in climb coordinates, flat beyond both ends
+            let mut steps_u: Vec<(f64, f64)> = vec![];
+            if let Some(&(u0, y0)) = prof.first() {
+                steps_u.push((u0 - 2000.0, y0));
+                steps_u.push((u0, y0));
+                for w in prof.windows(2) {
+                    let ((ua, ya), (ub, yb)) = (w[0], w[1]);
+                    if yb - ya > 1e-6 {
+                        let n = ((yb - ya) / st.rise).round().max(1.0) as usize;
+                        let (dr, du) = ((yb - ya) / n as f64, (ub - ua) / n as f64);
+                        let (mut u, mut y) = (ua, ya);
+                        for _ in 0..n {
+                            y += dr;
+                            steps_u.push((u, y));
+                            u += du;
+                            steps_u.push((u, y));
+                        }
+                    } else {
+                        steps_u.push((ub, yb));
+                    }
+                }
+                let (ul, yl) = *steps_u.last().unwrap();
+                steps_u.push((ul + 2000.0, yl));
+            }
+            let mut poly = String::new();
+            for (u, y) in &steps_u {
+                let x = self.from_u(*u).clamp(-10.0, self.ww + 10.0);
+                let _ = write!(poly, "{:.1},{:.1} ", pl.x(x), pl.y(*y));
+            }
+            let floor = pl.y(0.0);
+            let first = steps_u.first().map(|p| pl.x(self.from_u(p.0).clamp(-10.0, self.ww + 10.0))).unwrap_or(0.0);
+            let last = steps_u.last().map(|p| pl.x(self.from_u(p.0).clamp(-10.0, self.ww + 10.0))).unwrap_or(0.0);
+            let _ = write!(
+                o,
+                "<defs><clipPath id=\"wallclip\"><rect x=\"{:.1}\" y=\"0\" width=\"{:.1}\" height=\"{:.1}\"/></clipPath></defs><g clip-path=\"url(#wallclip)\"><polygon class=\"stairfill\" points=\"{poly}{last:.1},{floor:.1} {first:.1},{floor:.1}\"/><polyline class=\"stairline\" fill=\"none\" points=\"{poly}\"/>",
+                pl.lx,
+                pl.pw,
+                pl.ph
+            );
+            if let (Some(r), Some((a, b))) = (&self.rail, self.flight_range()) {
+                let mut xs = vec![a, b];
+                xs.extend(self.profile_breaks_x());
+                xs.sort_by(|p, q| p.partial_cmp(q).unwrap());
+                xs.dedup_by(|p, q| (*p - *q).abs() < 0.01);
+                let mut rail = String::new();
+                let mut top = String::new();
+                for x in &xs {
+                    let y = self.rail_y(*x).unwrap_or(0.0);
+                    let _ = write!(rail, "{:.1},{:.1} ", pl.x(*x), pl.y(y));
+                    let _ = write!(top, "{:.1},{:.1} ", pl.x(*x), pl.y(y + r.clear));
+                }
+                let mut band = top.clone();
+                for x in xs.iter().rev() {
+                    let _ = write!(band, "{:.1},{:.1} ", pl.x(*x), pl.y(self.rail_y(*x).unwrap_or(0.0)));
+                }
+                let _ = write!(o, "<polygon class=\"railband\" points=\"{band}\"/><polyline class=\"rail\" fill=\"none\" points=\"{rail}\"/>");
+                // posts every metre or so along the stair
+                let n = (((b - a) / 39.4).ceil() as usize).max(1);
+                for k in 0..=n {
+                    let xx = a + (b - a) * k as f64 / n as f64;
+                    if let (Some(ry), Some(sy)) = (self.rail_y(xx), self.stair_y(xx)) {
+                        let _ = write!(o, "<line class=\"post\" x1=\"{0:.1}\" y1=\"{1:.1}\" x2=\"{0:.1}\" y2=\"{2:.1}\"/>", pl.x(xx), pl.y(ry), pl.y(sy));
+                    }
+                }
+                let mid = ((a.max(0.0) + b.min(self.ww)) / 2.0).clamp(10.0, (self.ww - 30.0).max(10.0));
+                let _ = write!(o, "<text class=\"raillbl\" x=\"{:.1}\" y=\"{:.1}\">Handrail</text>", pl.x(mid), pl.y(self.rail_y(mid).unwrap_or(0.0)) + 14.0);
+            }
+            o.push_str("</g>");
+            for (cx, right) in self.corners_x().into_iter().zip(self.corner_turns()) {
+                let _ = write!(
+                    o,
+                    "<line class=\"corner\" x1=\"{0:.1}\" y1=\"0\" x2=\"{0:.1}\" y2=\"{1:.1}\"/><text class=\"cornerlbl\" x=\"{2:.1}\" y=\"14\">corner · turns {3}</text>",
+                    pl.x(cx),
+                    pl.ph,
+                    pl.x(cx) + 4.0,
+                    if right { "right" } else { "left" }
+                );
+            }
+        }
+        // guide lines, each with a drag handle
+        for (i, l) in self.lines.iter().enumerate() {
+            let (hx, hy);
+            if l.kind == "s" {
+                // follow the nosing line exactly, landings and corners included
+                let mut xs = vec![0.0, self.ww];
+                xs.extend(self.profile_breaks_x().into_iter().filter(|v| *v > 0.0 && *v < self.ww));
+                xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                let mut d = String::new();
+                for (k, xx) in xs.iter().enumerate() {
+                    let _ = write!(d, "{}{:.1} {:.1}", if k == 0 { "M" } else { "L" }, pl.x(*xx), pl.y(self.stair_y(*xx).unwrap_or(0.0) + l.v));
+                }
+                let _ = write!(o, "<path class=\"guide\" d=\"{d}\"/><path class=\"ghit\" data-line=\"{i}\" d=\"{d}\"/>");
+                let mx = self.flight_range().map(|(a, b)| (a.max(0.0) + b.min(self.ww)) / 2.0).unwrap_or(self.ww / 2.0);
+                hx = pl.x(mx);
+                hy = pl.y(self.stair_y(mx).unwrap_or(0.0) + l.v);
+            } else if l.kind == "v" {
+                let _ = write!(o, "<line class=\"guide\" x1=\"{0:.1}\" y1=\"0\" x2=\"{0:.1}\" y2=\"{1:.1}\"/><line class=\"ghit gv\" data-line=\"{i}\" x1=\"{0:.1}\" y1=\"0\" x2=\"{0:.1}\" y2=\"{1:.1}\"/>", pl.x(l.v), pl.ph);
+                hx = pl.x(l.v);
+                hy = pl.ph * 0.5;
+            } else {
+                let _ = write!(o, "<line class=\"guide\" x1=\"{:.1}\" y1=\"{1:.1}\" x2=\"{2:.1}\" y2=\"{1:.1}\"/><line class=\"ghit\" data-line=\"{i}\" x1=\"{0:.1}\" y1=\"{1:.1}\" x2=\"{2:.1}\" y2=\"{1:.1}\"/>", pl.lx, pl.y(l.v), pl.tw());
+                hx = pl.lx + pl.pw * 0.12;
+                hy = pl.y(l.v);
+            }
+            let name = if l.label.is_empty() { len_text(l.v, self.cm) } else { l.label.clone() };
+            let _ = write!(
+                overlays,
+                "<button type=\"button\" class=\"lgrip lg-{}\" data-line=\"{i}\" aria-label=\"Guide line {}, drag to move\" style=\"left:{:.3}%;top:{:.3}%\">{}</button>",
+                l.kind,
+                esc(&name),
+                pxp(hx),
+                pyp(hy),
+                esc(&name)
+            );
+        }
+        let bad = self.bad_ids();
+        let mut buttons = String::new();
+        let mut tags = String::new();
+        let mut crosses = String::new();
+        let mut sel_btn = String::new();
+        for f in &self.frames {
+            let selected = self.sel == Some(f.id);
+            let multi = self.multi.contains(&f.id);
+            let n = self.number(f.id);
+            let (x, y, w, h) = (pl.x(f.x), pl.y(f.y + f.h), f.w * s, f.h * s);
+            let mut class = String::from("frb");
+            if selected {
+                class.push_str(" sel");
+            } else if multi {
+                class.push_str(" multi");
+            }
+            if bad.contains(&f.id) {
+                class.push_str(" bad");
+            }
+            if f.locked {
+                class.push_str(" locked");
+            }
+            // the frame itself
+            class.push_str(match f.fstyle {
+                1 => " fs-white",
+                2 => " fs-wood",
+                3 => " fs-wide",
+                4 => " fs-none",
+                _ => "",
+            });
+            // the picture opening inside the frame, set by the chosen mat (none when borderless)
+            let mat = if f.fstyle == 4 { 1 } else { f.mat };
+            let open = match mat {
+                0 => String::new(),
+                m => {
+                    let mw = crate::plan::MATS[m as usize].1;
+                    let ix = (mw / f.w.max(0.1)).min(0.35) * 100.0;
+                    let iy = (mw / f.h.max(0.1)).min(0.35) * 100.0;
+                    format!(" style=\"left:{ix:.2}%;top:{iy:.2}%;width:{:.2}%;height:{:.2}%\"", 100.0 - 2.0 * ix, 100.0 - 2.0 * iy)
+                }
+            };
+            let mcls = match mat {
+                1 => " m-none",
+                5 => " m-float",
+                0 => "",
+                _ => " m-mat",
+            };
+            let art = if f.img.is_empty() {
+                format!("<span class=\"frm{mcls}\"{open}></span>")
+            } else {
+                format!("<img class=\"frm{mcls}\"{open} alt=\"\" src=\"{}\">", esc(&f.img))
+            };
+            let b = format!(
+                "<button type=\"button\" class=\"{class}\" data-id=\"{}\" aria-pressed=\"{}\" aria-label=\"Frame {n}, {}{}\" style=\"left:{:.3}%;top:{:.3}%;width:{:.3}%;height:{:.3}%\">{art}<span class=\"frn\">{n}</span><span class=\"frl\">{}</span></button>",
+                f.id,
+                selected,
+                esc(&self.lab(f)),
+                if f.locked { ", locked" } else { "" },
+                px(x),
+                py(y),
+                px(w),
+                py(h),
+                esc(&self.lab(f))
+            );
+            if selected {
+                sel_btn = b;
+            } else {
+                buttons.push_str(&b);
+            }
+            let (mxp, myp, _) = self.mark(f);
+            let (cx, cy) = (pl.x(mxp), pl.y(myp));
+            let _ = write!(
+                crosses,
+                "<path d=\"M{:.1} {cy:.1}H{:.1}M{cx:.1} {:.1}V{:.1}\" stroke=\"#22252a\" stroke-width=\"1.2\"/>",
+                cx - 7.0,
+                cx + 7.0,
+                cy - 7.0,
+                cy + 7.0
+            );
+            if selected {
+                let ylab = len_text(self.up(myp), self.cm);
+                let xlab = len_text(self.across(mxp), self.cm);
+                let xw = 8.0 + xlab.len() as f64 * 6.4;
+                let ly = (cy - 11.0).clamp(1.0, pl.ph - 23.0);
+                let lxp = (cx + 6.0).min(tw - xw - 2.0);
+                let _ = write!(
+                    o,
+                    "<path d=\"M{:.1} {cy:.1}H{cx:.1}M{cx:.1} {cy:.1}V{:.1}\" stroke=\"#22252a\" stroke-width=\"1.2\" stroke-dasharray=\"2 3\" fill=\"none\"/>",
+                    pl.lx,
+                    pl.ph
+                );
+                let _ = write!(
+                    tags,
+                    "<span class=\"dt\" style=\"left:{:.3}%;top:{:.3}%\">{}</span><span class=\"dt\" style=\"left:{:.3}%;top:{:.3}%\">{}</span>",
+                    px(pl.lx + 4.0),
+                    py(ly),
+                    esc(&ylab),
+                    px(lxp),
+                    py(pl.ph - 27.0),
+                    esc(&xlab)
+                );
+            }
+        }
+        // dashed outline around each group, and around a multi-selection
+        let mut groups: Vec<u32> = self.frames.iter().map(|f| f.group).filter(|g| *g > 0).collect();
+        groups.sort();
+        groups.dedup();
+        let bbox_of = |ids: &[u32]| {
+            let fs: Vec<&crate::plan::Frame> = self.frames.iter().filter(|f| ids.contains(&f.id)).collect();
+            if fs.is_empty() {
+                return None;
+            }
+            Some((
+                fs.iter().map(|f| f.x).fold(f64::MAX, f64::min),
+                fs.iter().map(|f| f.y).fold(f64::MAX, f64::min),
+                fs.iter().map(|f| f.x + f.w).fold(f64::MIN, f64::max),
+                fs.iter().map(|f| f.y + f.h).fold(f64::MIN, f64::max),
+            ))
+        };
+        for g in groups {
+            let ids: Vec<u32> = self.frames.iter().filter(|f| f.group == g).map(|f| f.id).collect();
+            if let Some((l, b, r, t)) = bbox_of(&ids) {
+                let _ = write!(
+                    o,
+                    "<rect class=\"grpbox\" x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\" rx=\"3\"/><text class=\"grplbl\" x=\"{:.1}\" y=\"{:.1}\">G{g}</text>",
+                    pl.x(l) - 4.0,
+                    pl.y(t) - 4.0,
+                    (r - l) * s + 8.0,
+                    (t - b) * s + 8.0,
+                    pl.x(l) - 3.0,
+                    (pl.y(t) - 7.0).max(9.0)
+                );
+            }
+        }
+        if self.multi.len() > 1 {
+            if let Some((l, b, r, t)) = bbox_of(&self.multi) {
+                let _ = write!(
+                    o,
+                    "<rect class=\"selbox\" x=\"{:.1}\" y=\"{:.1}\" width=\"{:.1}\" height=\"{:.1}\"/>",
+                    pl.x(l) - 7.0,
+                    pl.y(t) - 7.0,
+                    (r - l) * s + 14.0,
+                    (t - b) * s + 14.0
+                );
+            }
+        }
+        // snapping hints while dragging
+        for hnt in &self.hints {
+            match *hnt {
+                crate::plan::Hint::V(x, y0, y1) => {
+                    let _ = write!(o, "<line class=\"snapline\" x1=\"{0:.1}\" y1=\"{1:.1}\" x2=\"{0:.1}\" y2=\"{2:.1}\"/>", pl.x(x), pl.y(y1), pl.y(y0));
+                }
+                crate::plan::Hint::H(y, x0, x1) => {
+                    let _ = write!(o, "<line class=\"snapline\" x1=\"{:.1}\" y1=\"{1:.1}\" x2=\"{2:.1}\" y2=\"{1:.1}\"/>", pl.x(x0), pl.y(y), pl.x(x1));
+                }
+                crate::plan::Hint::Gap(x0, y0, x1, y1) => {
+                    let g = (x1 - x0).abs().max((y1 - y0).abs());
+                    if g < 0.05 {
+                        continue;
+                    }
+                    let _ = write!(o, "<line class=\"gapline\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\"/>", pl.x(x0), pl.y(y0), pl.x(x1), pl.y(y1));
+                    let _ = write!(
+                        tags,
+                        "<span class=\"gaptag\" style=\"left:{:.3}%;top:{:.3}%\">{}</span>",
+                        px(pl.x((x0 + x1) / 2.0)),
+                        py(pl.y((y0 + y1) / 2.0)),
+                        esc(&len_text(g, self.cm))
+                    );
+                }
+            }
+        }
+        o.push_str(&pl.frame_outline());
+        o.push_str(&pl.rulers());
+        o.push_str("</svg>");
+        o.push_str(&overlays);
+        o.push_str(&buttons);
+        o.push_str(&sel_btn);
+        let _ = write!(
+            o,
+            "<svg class=\"lp-marks\" viewBox=\"0 0 {tw:.1} {th:.1}\" aria-hidden=\"true\">{crosses}</svg>{tags}</div>"
+        );
+        o
+    }
+
+    pub fn head_html(&self) -> String {
+        let Some(f) = self.selected() else {
+            return "<p class=\"lp-ht\">No frame selected</p><p class=\"note\">Add a frame or pick a template to start.</p>".to_string();
+        };
+        let n = self.number(f.id);
+        let (mx, my, _) = self.mark(f);
+        let (title, hook_text) = if f.hw == 0 {
+            (
+                format!("Frame {n} of {}: {}, {}", self.frames.len(), esc(&self.lab(f)), self.corner_name()),
+                "These are the frame's edges, not a nail. Measure from the top of the frame down to its hook to get the nail position.".to_string(),
+            )
+        } else {
+            (
+                format!("Frame {n} of {}: {}, {}", self.frames.len(), esc(&self.lab(f)), HW_NAMES[f.hw as usize].to_lowercase()),
+                format!(
+                    "This is the {} point, {} below the frame's top edge. Check it against the frame in your hands before drilling.",
+                    HW_NAMES[f.hw as usize].to_lowercase(),
+                    len_text(f.drop, self.cm)
+                ),
+            )
+        };
+        let (gl, gr) = self.neighbour_gaps(f);
+        let g = |v: Option<f64>| v.map(|x| len_text(x, self.cm)).unwrap_or_else(|| "—".into());
+        let btn = if f.hw == 0 { "Add hook position" } else { "Edit hook position" };
+        format!(
+            "<p class=\"lp-ht\"><span class=\"circ\">{n}</span>{title}</p>\
+             <div class=\"tiles2\"><div class=\"tile big\"><p>{}</p>{}</div><div class=\"tile big\"><p>{}</p>{}</div></div>\
+             <div class=\"hookbox\"><p>{hook_text}</p><button type=\"button\" class=\"btn out wide\" data-cmd=\"hook\">{btn}</button></div>\
+             <dl class=\"kv\"><div><dt>Frame left edge / bottom edge</dt><dd>{} / {}</dd></div><div><dt>Gap to neighbours, left / right</dt><dd>{} / {}</dd></div></dl>",
+            self.across_word(),
+            len_html(self.across(mx), self.cm),
+            self.up_word(),
+            len_html(self.up(my), self.cm),
+            len_text(f.x, self.cm),
+            len_text(f.y, self.cm),
+            g(gl),
+            g(gr)
+        )
+    }
+
+    pub fn fit_html(&self) -> String {
+        let probs = self.problems();
+        if probs.is_empty() {
+            let ready = !self.frames.is_empty() && self.frames.iter().all(|f| f.hw != 0);
+            let d = if ready {
+                "Hardware mark map ready. Every frame has a measured hook point."
+            } else {
+                "Frame-edge plan only. Add each frame's hook position to get nail marks."
+            };
+            format!("<div class=\"status ok\"><p class=\"st-t\">Layout checks passed</p><p class=\"st-d\">{d}</p></div>")
+        } else {
+            let mut o = String::from("<div class=\"status bad\"><p class=\"st-t\">Fix before hanging</p>");
+            for p in probs.iter().take(6) {
+                let _ = write!(o, "<p class=\"st-d\">{}</p>", esc(p));
+            }
+            o.push_str("</div>");
+            o
+        }
+    }
+
+    pub fn marks_html(&self) -> String {
+        let mut o = String::new();
+        for id in self.order() {
+            let f = &self.frames[self.idx(id).unwrap()];
+            let (mx, my, what) = self.mark(f);
+            let n = self.number(id);
+            let _ = write!(
+                o,
+                "<tr class=\"{}\" data-cmd=\"sel\" data-arg=\"{id}\"><td><button type=\"button\" class=\"circ\" data-cmd=\"sel\" data-arg=\"{id}\" aria-label=\"Select frame {n}\">{n}</button></td><td><b>{}</b><small>{what}</small></td><td>{}</td><td>{}</td>{}</tr>",
+                if self.sel == Some(id) { "on" } else { "" },
+                esc(&self.lab(f)),
+                len_html(self.across(mx), self.cm),
+                len_html(self.up(my), self.cm),
+                // on a staircase: the nail height measured straight up from the step below it
+                match self.stair_y(mx) {
+                    Some(sy) if self.stair.is_some() => format!("<td>{}</td>", len_html(my - sy, self.cm)),
+                    _ => String::new(),
+                }
+            );
+        }
+        o
+    }
+
+    pub fn notes_html(&self) -> String {
+        let mut o = String::new();
+        for f in &self.frames {
+            let t = match f.hw {
+                0 => format!("{} has frame-edge coordinates only; add measured hardware offsets for a mark map.", esc(&self.lab(f))),
+                2 if !f.loaded => format!("{} uses a wire drop that is still estimated; measure it pulled taut.", esc(&self.lab(f))),
+                _ => format!("{} has a measured {} point.", esc(&self.lab(f)), HW_NAMES[f.hw as usize].to_lowercase()),
+            };
+            let _ = write!(o, "<p>{t}</p>");
+        }
+        o
+    }
+
+    pub fn status_html(&self, msg: &str) -> String {
+        let (hg, vg) = self.avg_gaps();
+        let dash = "<span class=\"q\"><b>—</b></span>".to_string();
+        let g = |v: Option<f64>| v.map(|x| len_html(x, self.cm)).unwrap_or_else(|| dash.clone());
+        let (aw, cy) = match self.bbox() {
+            Some((l, b, r, t)) => (len_html(r - l, self.cm), len_html((b + t) / 2.0, self.cm)),
+            None => (dash.clone(), dash.clone()),
+        };
+        format!(
+            "<p class=\"lp-msg\">{}</p><div class=\"lp-stats\"><span>Arrangement width {aw}</span><span>Centre from floor {cy}</span><span>Average gap across {}</span><span>Average gap up {}</span></div>",
+            esc(if msg.is_empty() { "Ready. Drag a frame, or type its position." } else { msg }),
+            g(hg),
+            g(vg)
+        )
+    }
+
+    pub fn numbers_html(&self) -> String {
+        let (hg, vg) = self.avg_gaps();
+        let g = |v: Option<f64>| v.map(|x| len_html(x, self.cm)).unwrap_or_else(|| "—".into());
+        let (wc, hc, cy) = match self.bbox() {
+            Some((l, b, r, t)) => (
+                format!("{:.1}%", (r - l) / self.ww * 100.0),
+                format!("{:.1}%", (t - b) / self.wh * 100.0),
+                len_html((b + t) / 2.0, self.cm),
+            ),
+            None => ("—".into(), "—".into(), "—".into()),
+        };
+        format!(
+            "<dl class=\"nums\"><div><dt>Width coverage</dt><dd>{wc}</dd></div><div><dt>Height coverage</dt><dd>{hc}</dd></div><div><dt>Horizontal gaps</dt><dd>{}</dd></div><div><dt>Vertical gaps</dt><dd>{}</dd></div><div><dt>Centre from floor</dt><dd>{cy}</dd></div><div><dt>Pieces</dt><dd>{}</dd></div></dl>",
+            g(hg),
+            g(vg),
+            self.frames.len()
+        )
+    }
+
+    pub fn tpls_html(&self) -> String {
+        let mut o = String::new();
+        for t in tpl::TEMPLATES.iter() {
+            let _ = write!(
+                o,
+                "<button type=\"button\" class=\"tplb{}\" data-cmd=\"tpl\" data-arg=\"{}\">{}</button>",
+                if self.tpl == t.id { " on" } else { "" },
+                t.id,
+                t.name
+            );
+        }
+        o
+    }
+
+    pub fn zones_html(&self) -> String {
+        let mut o = String::new();
+        for (i, z) in self.zones.iter().enumerate() {
+            let _ = write!(
+                o,
+                "<li class=\"zrow\"><div class=\"zrow-h\"><span>{} · {} × {}</span><button type=\"button\" class=\"lnk\" data-cmd=\"delzone\" data-arg=\"{i}\">Remove</button></div>\
+                 <div class=\"row4\"><label class=\"fld\"><span>Left</span><input class=\"num\" inputmode=\"decimal\" data-zone=\"{i}\" data-zf=\"x\" value=\"{}\"></label><label class=\"fld\"><span>Bottom</span><input class=\"num\" inputmode=\"decimal\" data-zone=\"{i}\" data-zf=\"y\" value=\"{}\"></label>\
+                 <label class=\"fld\"><span>W</span><input class=\"num\" inputmode=\"decimal\" data-zone=\"{i}\" data-zf=\"w\" value=\"{}\"></label><label class=\"fld\"><span>H</span><input class=\"num\" inputmode=\"decimal\" data-zone=\"{i}\" data-zf=\"h\" value=\"{}\"></label></div>\
+                 <label class=\"fld fld-inline\"><span>Keep frames away by</span><input class=\"num\" inputmode=\"decimal\" data-zone=\"{i}\" data-zf=\"c\" value=\"{}\"></label></li>",
+                esc(&z.kind),
+                len_text(z.w, self.cm),
+                len_text(z.h, self.cm),
+                crate::fmt::input_val(z.x, self.cm),
+                crate::fmt::input_val(z.y, self.cm),
+                crate::fmt::input_val(z.w, self.cm),
+                crate::fmt::input_val(z.h, self.cm),
+                crate::fmt::input_val(z.clear, self.cm)
+            );
+        }
+        o
+    }
+
+    pub fn sel_html(&self) -> String {
+        let u = unit_word(self.cm);
+        let count = if self.multi.len() > 1 {
+            self.multi.len()
+        } else if self.sel.is_some() {
+            1
+        } else {
+            0
+        };
+        let mut o = format!("<div class=\"selhead\"><p class=\"h3\">Selected frame</p><span class=\"pill\">{count} selected</span></div>");
+        let Some(f) = self.selected() else {
+            o.push_str("<p class=\"note\">Select a frame on the canvas or in the marks list.</p>");
+            return o;
+        };
+        let v = |x: f64| input_val(x, self.cm);
+        let _ = write!(
+            o,
+            "<label class=\"fld\"><span>Label</span><input class=\"txt\" id=\"lp-label\" data-f=\"label\" value=\"{}\"></label>\
+             <div class=\"row2\"><label class=\"fld\"><span>Width ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-w\" data-f=\"w\" value=\"{}\"></label>\
+             <label class=\"fld\"><span>Height ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-h\" data-f=\"h\" value=\"{}\"></label></div>\
+             <div class=\"row2\"><label class=\"fld\"><span>Left ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-x\" data-f=\"x\" value=\"{}\"></label>\
+             <label class=\"fld\"><span>Bottom / floor ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-y\" data-f=\"y\" value=\"{}\"></label></div>\
+             <label class=\"fld\"><span>Hardware model</span><select class=\"sel\" id=\"lp-hw\" data-f=\"hw\">",
+            esc(&self.lab(f)),
+            v(f.w),
+            v(f.h),
+            v(f.x),
+            v(f.y)
+        );
+        for (i, n) in HW_NAMES.iter().enumerate() {
+            let _ = write!(o, "<option value=\"{i}\"{}>{n}</option>", if f.hw as usize == i { " selected" } else { "" });
+        }
+        o.push_str("</select></label>");
+        let _ = write!(o, "<label class=\"fld\"><span>Frame</span><select class=\"sel\" id=\"lp-fstyle\" data-f=\"fstyle\">");
+        for (i, n) in crate::plan::FRAME_STYLES.iter().enumerate() {
+            let _ = write!(o, "<option value=\"{i}\"{}>{n}</option>", if f.fstyle as usize == i { " selected" } else { "" });
+        }
+        o.push_str("</select></label>");
+        let _ = write!(o, "<label class=\"fld\"><span>Border inside the frame (mat)</span><select class=\"sel\" id=\"lp-mat\" data-f=\"mat\"{}>", if f.fstyle == 4 { " disabled" } else { "" });
+        for (i, (n, _)) in crate::plan::MATS.iter().enumerate() {
+            let _ = write!(o, "<option value=\"{i}\"{}>{n}</option>", if f.mat as usize == i { " selected" } else { "" });
+        }
+        o.push_str("</select></label>");
+        if f.hw != 0 {
+            let _ = write!(
+                o,
+                "<label class=\"fld\"><span>Measured drop from frame top ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-drop\" data-f=\"drop\" value=\"{}\"></label>",
+                v(f.drop)
+            );
+        }
+        if f.hw == 3 {
+            let _ = write!(
+                o,
+                "<label class=\"fld\"><span>D-ring inset from each side ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"lp-inset\" data-f=\"inset\" value=\"{}\"></label>",
+                v(f.inset)
+            );
+        }
+        if f.hw == 2 {
+            let _ = write!(
+                o,
+                "<label class=\"chk\"><input type=\"checkbox\" id=\"lp-loaded\" data-f=\"loaded\"{}> Drop measured with the wire pulled taut</label>",
+                if f.loaded { " checked" } else { "" }
+            );
+        }
+        o.push_str("<button type=\"button\" class=\"btn out wide\" data-cmd=\"imgpick\">Add local artwork image</button><p class=\"note\">Images are read as a local browser data URL. This tool has no artwork upload endpoint.</p>");
+        o
+    }
+
+    pub fn plan_text(&self) -> String {
+        let mut o = format!(
+            "Wall: {} × {}\nMeasured {} and {}\n\nNo.\tFrame\tPoint\tAcross\tUp\n",
+            len_text(self.ww, self.cm),
+            len_text(self.wh, self.cm),
+            if self.from_right { "across from the right edge" } else { "across from the left edge" },
+            if self.from_ceiling { "down from the ceiling" } else { "up from the floor" }
+        );
+        for (n, id) in self.order().iter().enumerate() {
+            let f = &self.frames[self.idx(*id).unwrap()];
+            let (mx, my, what) = self.mark(f);
+            let _ = writeln!(
+                o,
+                "{}\t{}\t{}\t{}\t{}",
+                n + 1,
+                self.lab(f),
+                what,
+                len_text(self.across(mx), self.cm),
+                len_text(self.up(my), self.cm)
+            );
+            if f.hw == 3 {
+                let _ = writeln!(
+                    o,
+                    "\t\tright D-ring\t{}\t{}",
+                    len_text(self.across(f.x + f.w - f.inset), self.cm),
+                    len_text(self.up(my), self.cm)
+                );
+            }
+        }
+        o
+    }
+
+    /// A printable document: install sheet, full-size template or hanging checklist.
+    pub fn sheet(&self, kind: &str) -> String {
+        let mut o = String::from(
+            "<!doctype html><html><head><meta charset=\"utf-8\"><title>Picture wall plan</title><style>\
+             body{font:14px system-ui,sans-serif;color:#22252a;margin:24px}h1{font-size:22px}\
+             table{border-collapse:collapse;width:100%;margin:16px 0}td,th{border-bottom:1px solid #ccc;padding:6px;text-align:left}\
+             .bar{height:10px;background:#22252a;margin:6px 0 2px}.pg{page-break-after:always;margin-bottom:24px}\
+             .fr{border:1.5px solid #000;position:relative;margin:12px 0}.fr span{position:absolute;left:6px;top:4px;font-size:12px}\
+             .x{position:absolute;width:14px;height:14px;margin:-7px 0 0 -7px}.x:before,.x:after{content:'';position:absolute;background:#000}\
+             .x:before{left:6px;top:0;width:2px;height:14px}.x:after{top:6px;left:0;height:2px;width:14px}li{margin:8px 0}svg{max-width:100%;height:auto}\
+             </style></head><body>",
+        );
+        let bars = "<div class=\"bar\" style=\"width:4in\"></div>4 in<div class=\"bar\" style=\"width:10cm\"></div>10 cm";
+        match kind {
+            "template" => {
+                let _ = write!(o, "<h1>Full-size paper template</h1><p>Print at 100% or Actual size, then check both bars with a tape before cutting.</p>{bars}");
+                for id in self.order() {
+                    let f = &self.frames[self.idx(id).unwrap()];
+                    let (mx, my, what) = self.mark(f);
+                    let _ = write!(
+                        o,
+                        "<div class=\"pg\"><div class=\"fr\" style=\"width:{:.3}in;height:{:.3}in\"><span>{} · {} · left {}, bottom {}</span>",
+                        f.w,
+                        f.h,
+                        self.number(id),
+                        esc(&self.lab(f)),
+                        len_text(f.x, self.cm),
+                        len_text(f.y, self.cm)
+                    );
+                    if f.hw != 0 {
+                        let _ = write!(
+                            o,
+                            "<i class=\"x\" style=\"left:{:.3}in;top:{:.3}in\" title=\"{what}\"></i>",
+                            mx - f.x,
+                            f.y + f.h - my
+                        );
+                    }
+                    o.push_str("</div></div>");
+                }
+            }
+            "hang" => {
+                o.push_str("<h1>Prepare to hang</h1><p>Work from one datum: every mark is measured from the same corner and the same floor line.</p><ol>");
+                for id in self.order() {
+                    let f = &self.frames[self.idx(id).unwrap()];
+                    let (mx, my, what) = self.mark(f);
+                    let _ = write!(
+                        o,
+                        "<li><label><input type=\"checkbox\"> {} ({what}): across {}, up {}</label></li>",
+                        esc(&self.lab(f)),
+                        len_text(self.across(mx), self.cm),
+                        len_text(self.up(my), self.cm)
+                    );
+                }
+                o.push_str("</ol>");
+            }
+            _ => {
+                let _ = write!(
+                    o,
+                    "<h1>Install sheet</h1><p>Wall {} × {}. Print at 100% and check the bars.</p>{bars}<table><tr><th>No.</th><th>Frame</th><th>Point</th><th>Across</th><th>Up</th>{}</tr>",
+                    len_text(self.ww, self.cm),
+                    len_text(self.wh, self.cm),
+                    if self.stair.is_some() { "<th>Above the step below</th>" } else { "" }
+                );
+                for id in self.order() {
+                    let f = &self.frames[self.idx(id).unwrap()];
+                    let (mx, my, what) = self.mark(f);
+                    let _ = write!(
+                        o,
+                        "<tr><td>{}</td><td>{}</td><td>{what}</td><td>{}</td><td>{}</td>{}</tr>",
+                        self.number(id),
+                        esc(&self.lab(f)),
+                        len_text(self.across(mx), self.cm),
+                        len_text(self.up(my), self.cm),
+                        match self.stair_y(mx) {
+                            Some(sy) if self.stair.is_some() => format!("<td>{}</td>", len_text(my - sy, self.cm)),
+                            _ => String::new(),
+                        }
+                    );
+                }
+                o.push_str("</table>");
+                o.push_str(&self.canvas());
+            }
+        }
+        o.push_str("<script>window.onload=function(){setTimeout(function(){window.print()},300)}</script></body></html>");
+        o
+    }
+
+    /// Options for the standard-size list, in the display unit.
+    pub fn std_options_html(&self) -> String {
+        let mut o = String::from("<option value=\"\">Choose frame size…</option>");
+        if self.cm {
+            o.push_str("<optgroup label=\"Portrait / landscape\">");
+            for (w, h, n) in [(10.0, 15.0, " (photo)"), (15.0, 10.0, " (photo, landscape)"), (13.0, 18.0, ""), (18.0, 24.0, ""), (20.0, 25.0, ""), (21.0, 29.7, " (A4)"), (24.0, 30.0, ""), (29.7, 42.0, " (A3)"), (30.0, 40.0, ""), (40.0, 50.0, ""), (50.0, 70.0, ""), (60.0, 80.0, ""), (70.0, 100.0, "")] {
+                let _ = write!(o, "<option value=\"c:{w}x{h}\">{} x {} cm{n}</option>", crate::fmt::dec1(w), crate::fmt::dec1(h));
+            }
+            o.push_str("</optgroup><optgroup label=\"Square\">");
+            for a in [10.0, 15.0, 20.0, 25.0, 30.0, 40.0, 50.0, 60.0, 70.0] {
+                let _ = write!(o, "<option value=\"c:{a}x{a}\">{0} x {0} cm</option>", crate::fmt::dec1(a));
+            }
+            o.push_str("</optgroup>");
+        } else {
+            o.push_str("<optgroup label=\"Portrait / landscape\">");
+            for (w, h) in [(4, 6), (6, 4), (5, 7), (8, 10), (11, 14), (12, 16), (16, 20), (20, 16), (20, 24), (24, 18)] {
+                let _ = write!(o, "<option value=\"{w}x{h}\">{w} x {h} in</option>");
+            }
+            o.push_str("</optgroup><optgroup label=\"Square\">");
+            for a in [4, 6, 8, 10, 12, 16, 18, 20, 24] {
+                let _ = write!(o, "<option value=\"{a}x{a}\">{a} x {a} in</option>");
+            }
+            o.push_str("</optgroup>");
+        }
+        o
+    }
+
+    /// The list of guide lines with remove buttons.
+    pub fn lines_html(&self) -> String {
+        let mut o = String::new();
+        for (i, l) in self.lines.iter().enumerate() {
+            let what = match l.kind.as_str() {
+                "v" => format!("Vertical at {}", len_text(l.v, self.cm)),
+                "s" => format!("Along the stairs, {} above the nosings", len_text(l.v, self.cm)),
+                _ => format!("Horizontal at {}", len_text(l.v, self.cm)),
+            };
+            let name = if l.label.is_empty() { String::new() } else { format!("<b>{}</b> · ", esc(&l.label)) };
+            let _ = write!(o, "<li><span>{name}{what}</span><button type=\"button\" class=\"lnk\" data-cmd=\"delline\" data-arg=\"{i}\">Remove</button></li>");
+        }
+        o
+    }
+
+    /// The pictures on this wall, in hanging order, with their groups.
+    pub fn frames_html(&self) -> String {
+        if self.frames.is_empty() {
+            return "<li class=\"note\">No pictures yet. Add a standard or custom size above.</li>".into();
+        }
+        let mut o = String::new();
+        for id in self.order() {
+            let Some(i) = self.idx(id) else { continue };
+            let f = &self.frames[i];
+            let on = self.sel == Some(id) || self.multi.contains(&id);
+            let _ = write!(
+                o,
+                "<li class=\"frow{}\"><button type=\"button\" class=\"frow-n\" data-cmd=\"sel\" data-arg=\"{id}\" aria-label=\"Select frame {n}\">{n}</button>\
+                 <input class=\"txt frow-l\" data-fid=\"{id}\" data-ff=\"label\" value=\"{}\" placeholder=\"{}\" aria-label=\"Name of frame {n}\">\
+                 <input class=\"num frow-d\" inputmode=\"decimal\" data-fid=\"{id}\" data-ff=\"w\" value=\"{}\" aria-label=\"Width of frame {n}\"><span class=\"frow-x\">×</span>\
+                 <input class=\"num frow-d\" inputmode=\"decimal\" data-fid=\"{id}\" data-ff=\"h\" value=\"{}\" aria-label=\"Height of frame {n}\">{}{}\
+                 <button type=\"button\" class=\"ib sm\" data-cmd=\"delone\" data-arg=\"{id}\" aria-label=\"Remove frame {n}\" title=\"Remove\">×</button></li>",
+                if on { " on" } else { "" },
+                if f.label.trim().is_empty() || f.label == crate::plan::size_label(f.w, f.h) { String::new() } else { esc(&f.label) },
+                esc(&size_label_u(f.w, f.h, self.cm)),
+                input_val(f.w, self.cm),
+                input_val(f.h, self.cm),
+                if f.group > 0 { format!("<span class=\"pill\">G{}</span>", f.group) } else { String::new() },
+                if f.locked { "<span class=\"pill\">locked</span>" } else { "" },
+                n = self.number(id)
+            );
+            if f.tbd {
+                // a picture added from a file: choose its real size here
+                let mut opts = String::new();
+                let landscape = f.w > f.h + 0.01;
+                let sizes = self.std_options_html();
+                for chunk in sizes.split("<option value=\"").skip(2) {
+                    let Some((val, rest)) = chunk.split_once('"') else { continue };
+                    let label = rest.trim_start_matches('>').split("</option>").next().unwrap_or("");
+                    // show sizes turned the same way as the picture
+                    let metric = val.starts_with("c:");
+                    let vals: Vec<&str> = val.trim_start_matches("c:").split('x').collect();
+                    let (a, b) = (vals.first().and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0), vals.get(1).and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0));
+                    if (a - b).abs() > 0.01 && (a > b) != landscape {
+                        // the same size turned to match the picture
+                        let (pa, pb) = (crate::fmt::dec1(b), crate::fmt::dec1(a));
+                        let v2 = format!("{}{pa}x{pb}", if metric { "c:" } else { "" });
+                        if opts.contains(&format!("value=\"{v2}\"")) || sizes.contains(&format!("value=\"{v2}\"")) {
+                            continue;
+                        }
+                        let _ = write!(opts, "<option value=\"{v2}\">{pa} x {pb} {}</option>", if metric { "cm" } else { "in" });
+                        continue;
+                    }
+                    let _ = write!(opts, "<option value=\"{val}\">{label}</option>");
+                }
+                let _ = write!(
+                    o,
+                    "<li class=\"frow-tbd\"><span class=\"pill warn\">size?</span><select class=\"sel\" data-fid=\"{id}\" data-ff=\"size\" aria-label=\"Real size of frame {}\"><option value=\"\">Pick its real size…</option>{opts}</select></li>",
+                    self.number(id)
+                );
+            }
+        }
+        o
+    }
+
+    /// Short status for each planning step: wall, keep-out, pictures, layout.
+    pub fn flow_badges(&self) -> [String; 4] {
+        let u = if self.cm { "cm" } else { "in" };
+        let r = |v: f64| if self.cm { format!("{:.0}", v * 2.54) } else { format!("{:.0}", v) };
+        let wall = format!("{} × {} {u}", r(self.ww), r(self.wh));
+        let n = self.zones.len();
+        let keep = match (n, self.limit.is_some()) {
+            (0, false) => "none".to_string(),
+            (0, true) => "limit".to_string(),
+            (k, l) => format!("{k} zone{}{}", if k == 1 { "" } else { "s" }, if l { " + limit" } else { "" }),
+        };
+        let pics = match self.frames.len() {
+            0 => "none".to_string(),
+            1 => "1 picture".to_string(),
+            k => format!("{k} pictures"),
+        };
+        let probs = self.problems().len();
+        let lay = if self.frames.is_empty() { String::new() } else if probs == 0 { "fits ✓".to_string() } else { format!("{probs} to fix") };
+        [wall, keep, pics, lay]
+    }
+
+    /// Wall segments of the staircase: how many walls the stair climbs along
+    /// (up to three), and for each corner the turn direction, landing and steps.
+    pub fn walls_html(&self) -> String {
+        let Some(st) = &self.stair else { return String::new() };
+        let u = if self.cm { "cm" } else { "in" };
+        let v = |x: f64| crate::fmt::input_val(x, self.cm);
+        let n = st.segment_count();
+        let mut o = String::from("<label class=\"fld\"><span>Wall segments</span><select class=\"sel\" id=\"sc-nw\">");
+        for k in 1..=3 {
+            let lbl = match k { 1 => "1 · straight flight", 2 => "2 · one turn", _ => "3 · two turns" };
+            let _ = write!(o, "<option value=\"{k}\"{}>{lbl}</option>", if k == n { " selected" } else { "" });
+        }
+        o.push_str("</select></label>");
+        if n > 1 {
+            let _ = write!(
+                o,
+                "<div class=\"wallseg\"><p class=\"wallseg-h\">Wall 1 · {} steps</p><label class=\"fld\"><span>Width ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"sc-w1\" value=\"{}\"></label></div>",
+                st.steps,
+                v(st.wall1)
+            );
+            for (i, t) in st.turns.iter().enumerate() {
+                let k = i + 2;
+                let _ = write!(
+                    o,
+                    "<div class=\"wallseg\"><p class=\"wallseg-h\">Wall {k}</p>\
+                     <div class=\"row2\"><label class=\"fld\"><span>Stair turns</span><select class=\"sel\" id=\"sc-t{k}\"><option value=\"right\"{}>Right</option><option value=\"left\"{}>Left</option></select></label>\
+                     <label class=\"fld\"><span>Width ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"sc-w{k}\" value=\"{}\"></label></div>\
+                     <div class=\"row2\"><label class=\"fld\"><span>At the corner</span><select class=\"sel\" id=\"sc-k{k}\"><option value=\"landing\"{}>Flat landing</option><option value=\"winder\"{}>Winder steps (no flat)</option></select></label>\
+                     <label class=\"fld\"><span>Steps on this wall</span><input class=\"num\" inputmode=\"decimal\" id=\"sc-n{k}\" value=\"{}\"></label></div>{}</div>",
+                    if t.right { " selected" } else { "" },
+                    if t.right { "" } else { " selected" },
+                    v(t.width),
+                    if t.landing > 0.0 { " selected" } else { "" },
+                    if t.landing > 0.0 { "" } else { " selected" },
+                    t.steps,
+                    if t.landing > 0.0 {
+                        format!("<label class=\"fld\"><span>Landing depth either side of the corner ({u})</span><input class=\"num\" inputmode=\"decimal\" id=\"sc-l{k}\" value=\"{}\"></label>", v(t.landing))
+                    } else {
+                        "<p class=\"note\">The steps keep climbing around the corner.</p>".to_string()
+                    }
+                );
+            }
+            o.push_str("<p class=\"note\">Walls are shown unfolded side by side. With a flat landing each flight ends a landing depth before the corner; with winder steps the stairs climb straight on round it. Frames never hang across a corner.</p>");
+        }
+        o
+    }
+
+    /// Pitch and flight numbers for the staircase scene.
+    pub fn stair_info_html(&self) -> String {
+        let Some(st) = &self.stair else { return String::new() };
+        let pitch = st.rise.atan2(st.run).to_degrees();
+        let diag = st.rise.hypot(st.run);
+        let n = st.total_steps() as f64;
+        let mut o = format!(
+            "<div class=\"tiles\"><div class=\"tile\"><p>Pitch (degrees)</p><span class=\"q\"><b>{}°</b></span></div><div class=\"tile\"><p>Step diagonal</p>{}</div><div class=\"tile\"><p>Total run</p>{}</div><div class=\"tile\"><p>Total rise</p>{}</div></div>",
+            crate::fmt::dec2(pitch),
+            len_html(diag, self.cm),
+            len_html(n * st.run, self.cm),
+            len_html(n * st.rise, self.cm)
+        );
+        if let Some(r) = &self.rail {
+            let _ = write!(o, "<p class=\"note\">Handrail {} above the nosings; frames stay {} clear above it.</p>", len_text(r.height, self.cm), len_text(r.clear, self.cm));
+        }
+        o.push_str(if self.linear_on {
+            "<p class=\"note\">Linear mode: frames follow the stair pitch. Drag a frame to switch to Planner mode.</p>"
+        } else {
+            "<p class=\"note\">Planner mode: frames are placed freely; Auto fit keeps them above the stairs and handrail.</p>"
+        });
+        let _ = size_label_u;
+        o
+    }
+}

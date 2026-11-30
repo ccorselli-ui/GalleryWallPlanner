@@ -1,0 +1,107 @@
+title = Staircase Gallery Wall: Measured Pitch and Spacing
+desc = Plan level frames up a staircase from the measured rise and run: pitch, baseline spacing and every frame centre, calculated.
+eyebrow = Staircase gallery wall
+h1 = How to plan a staircase gallery wall
+lede = A stair wall is the one arrangement in a home that is set by an angle. Measure the rise and the run of a single step and the pitch, the spacing and every frame centre above the first can be worked out instead of eyeballed. The staircase tool on this page does all of that arithmetic for you, using your own measurements rather than typical values.
+btn = Measure your stairs | /layout-planner | dark
+btn = Spacing and height rules | /spacing-guide
+reviewed = 2026-07-24
+toc = yes
+
+@cards
+Reference datum | The centre of frame 1 is the physical reference. Every later centre is projected along the chosen baseline.
+Two directions | Left-to-right and right-to-left climbs mirror x, while height above the floor keeps rising.
+Scope boundary | This tool plans wall art. It is not advice on building codes, stairs, guards or handrails.
+
+@section Measure the rise and the run first
+Rise is how far one step climbs; run is how deep one tread is. Measure across several steps and divide instead of trusting a single one, because the first and last steps of a flight are often a little different from the rest. Typical homes land somewhere between 7 and 7.75 inches of rise and 10 to 11 inches of run, but measure your own flight rather than assuming.
+
+Decide once whether the nosing counts. If you include the tread overhang in one measurement, include it in all of them, since a one-inch slip repeated over ten steps shifts the top frame by ten inches. Note how many steps the flight has too: the tool uses that count to check that your frames do not run past the measured run or the measured total rise.
+
+@section The pitch is atan2(rise, run)
+The baseline your frames follow sits at atan2(rise, run), turned from radians into degrees. A 7.5 inch rise over a 10 inch run gives 36.9 degrees; a 7 inch rise over an 11 inch run gives 32.5 degrees. Four degrees sounds like nothing until it is carried along a 100 inch run, where it puts the top frame centre more than 7 inches out.
+
+Its companion is the step diagonal, hypot(rise, run): the distance along the baseline that one whole step covers. A 7.5 by 10 inch step comes out at exactly 12.5 inches. That number makes spacing choices concrete: a 12.5 inch spacing places one frame per step, while 15 inches drifts steadily out of step with the treads, which is the point of choosing it.
+
+@section Frames stay level; their centres climb
+Never tilt the frames. Each one hangs level with the floor, and only the line through their centres follows the stair. Tilted frames read as an accident from the landing, they argue with every other horizontal line in the room, and the mats inside them stop looking rectangular. The rising baseline already gives the wall all the movement it needs.
+
+In numbers, each next centre advances x by an amount that equals the direction times the cosine of the angle times the spacing, and y by the sine of the angle times the spacing. At 36.9 degrees with 14 inches along the baseline, that is 11.2 inches across and 8.4 inches up per frame. Those two figures, not the 14, are what you mark on the wall with a tape and a level.
+
+@section Choose the ascent direction
+The ascent direction is simply which way the stair climbs while you face the wall. Left to right moves x forward as y rises. Right to left moves x backward while y still rises, and that is the case that trips people up on paper and produces a mirrored plan that will not fit. Set the direction before placing anything, not after.
+
+Choose it from where the wall is actually seen, usually the foot of the flight or the hall it opens from. When a stair turns, the two flights can climb in opposite directions relative to the viewer, so each flight needs its own baseline and its own direction instead of one continuous line forced through the turn.
+
+@section Set the first frame centre as the datum
+Every other position comes from the first centre, so pick it on purpose and mark it on the wall. Choose a step you can find again, measure across from a fixed edge such as the wall corner or a door casing, then measure vertically from the nose of that tread. Enter those two values and the tool builds the rest of the sequence from them.
+
+A comfortable datum height is 57 to 60 inches straight up from the nose of the tread just below the frame, which keeps every frame at a similar height for someone on the stairs. Starting too low at the bottom is the classic error: it looks fine from the hall, and then the top frames end up close to the ceiling.
+
+@section Space along the baseline, not horizontally
+On a stair wall, spacing is measured centre to centre along the sloping baseline, not across the floor. Twelve to 16 inches works for most flights hung with 8 x 10 and 11 x 14 frames. Convert once to check the gap you will actually see: at 36.9 degrees, 14 inches between two 11 inch wide frames leaves only 0.2 inches across, so widen the spacing or choose narrower frames.
+- 14 inch spacing at 36.9 degrees: 11.2 in across, 8.4 in up
+- 16 inch spacing at 36.9 degrees: 12.8 in across, 9.6 in up
+- Compare the horizontal gap with the frame widths
+- Keep one spacing value for the whole flight
+
+@section Landings, turns and half-flights
+Treat a landing as a break in the baseline. Run the rising sequence up to the last tread, carry a level run across the landing wall at the height the last stair frame reached, then start a fresh sloped baseline for the next flight. Make each junction gap about half a normal gap wider so the change of direction reads as deliberately planned rather than as a spacing slip.
+- One baseline per flight, plus a level run on each landing
+- Widen the junction gap by about 50 percent
+- Measure rise and run again for the second flight
+- Winders and turns rarely suit one continuous line
+
+@section Working safely on the stairs
+Marking a stair wall means standing on an uneven surface with both hands busy, and that is the real risk in this project. Use a platform or ladder made for stairs with adjustable legs, set it up the way its maker describes, and never stand on a tread nosing. Move the equipment instead of leaning sideways, work with a helper, and keep the flight clear of tools and offcuts between marks.
+- Ladder feet fully on the tread, never on the nosing
+- Move the ladder instead of overreaching
+- A second person to pass frames and hold templates
+- Verify wall construction and fastener ratings before drilling
+
+@table Measurement reference
+Measurement | Value | Why
+Typical residential rise | 7 to 7.75 inches | Measure several steps and divide; the end steps often differ.
+Typical residential run | 10 to 11 inches | Count the nosing the same way in every measurement.
+Example pitch | 36.9 degrees | atan2(7.5, 10) written in degrees.
+Step diagonal | 12.5 inches | hypot(7.5, 10): the baseline distance one step covers.
+Along-baseline spacing | 12 to 16 inches centre to centre | 14 inches at 36.9 degrees is 11.2 in across and 8.4 in up.
+Datum height | 57 to 60 inches | Measured straight up from the nose of the tread below the frame.
+Baseline tolerance | 3 degrees | The tool warns when a custom baseline strays further from the pitch.
+Landing junction gap | normal gap plus 50% | Makes the change of baseline read as intentional.
+@note Starting points, not rules. Verify every dimension against your own wall, furniture and hardware before drilling.
+
+@faq Frequently asked questions
+? How do you hang pictures up a staircase?
+Measure one step, work out the pitch as atan2(rise, run), then mark one first frame centre as your datum. Every other centre comes from that point by moving the cosine of the angle across and the sine of the angle up. The frames themselves stay level; only the line through their centres climbs.
+
+? How do you arrange photos on a staircase wall?
+Pick one spacing along the baseline, usually 12 to 16 inches centre to centre, and keep it for the whole flight. Mixed sizes work as long as their centres sit on the same rising line and the visible gaps stay similar.
+
+? What angle should a staircase gallery wall follow?
+The measured pitch of the stair: atan2(rise, run). For a 7 inch rise and an 11 inch run that is about 32.5 degrees. A custom angle is fine, but the tool warns once it is more than 3 degrees away from the stair.
+
+? Should the frames be tilted to match the stairs?
+No. Hang every frame level with the floor and let the centres climb. Tilted frames fight the other horizontals in the room and look like a mistake from the landing.
+
+? How high should pictures be hung on a stairway wall?
+Start the first centre 57 to 60 inches above the nose of the tread directly below it, then let the baseline carry the rest. Check the top frame against the ceiling before you commit.
+
+? How far apart should frames be on a staircase?
+Twelve to 16 inches centre to centre along the baseline suits most flights. Convert to the horizontal gap and compare it with the frame widths, so neighbours never end up nearly touching.
+
+? Which direction should a staircase gallery wall run?
+The same way the stair climbs as you face the wall from where it is usually seen. A plan drawn in the wrong direction comes out mirrored and will not fit.
+
+? How do you handle a landing in a staircase gallery wall?
+End the sloped run at the last tread, carry a level run across the landing, then start a new baseline for the next flight with a slightly wider gap at each junction.
+
+@cta Turn this into measured coordinates | Open the planner with this wall already scaled, then export frame-edge or hardware coordinates. | Measure your stairs | /layout-planner#t=stair
+
+@keep
+Gallery wall layout generator | /layout-planner
+Gallery wall spacing | /spacing-guide
+How to hang a gallery wall | /how-to-hang
+Gallery wall template | /templates
+Hallway gallery wall | /hallway
+Calculation methodology | /methodology

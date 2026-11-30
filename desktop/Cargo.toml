@@ -1,0 +1,22 @@
+[package]
+name = "picture-wall-planner"
+version = "1.0.0"
+edition = "2021"
+description = "Picture Wall Planner as a macOS app"
+publish = false
+
+# its own workspace, so the website build is not affected
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# custom-protocol: the pages are built into the app and served from inside it
+tauri = { version = "2", features = ["custom-protocol"] }
+rfd = "0.15"
+
+[profile.release]
+# stripped by build-mac.sh with the system tool
+strip = false
+lto = "thin"
