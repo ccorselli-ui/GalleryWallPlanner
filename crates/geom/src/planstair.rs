@@ -245,7 +245,7 @@ impl Plan {
         let mut d = self.linear.offset;
         for id in order.iter() {
             let Some(k) = self.idx(*id) else { continue };
-            if self.frames[k].locked {
+            if self.held(&self.frames[k]) {
                 d += self.linear.spacing;
                 continue;
             }

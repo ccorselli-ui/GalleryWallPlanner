@@ -249,7 +249,7 @@ impl Plan {
             if bad.contains(&f.id) {
                 class.push_str(" bad");
             }
-            if f.locked {
+            if self.held(f) {
                 class.push_str(" locked");
             }
             // the frame itself
@@ -287,7 +287,7 @@ impl Plan {
                 f.id,
                 selected,
                 esc(&self.lab(f)),
-                if f.locked { ", locked" } else { "" },
+                if self.held(f) { ", locked" } else { "" },
                 px(x),
                 py(y),
                 px(w),
@@ -945,7 +945,7 @@ impl Plan {
                 input_val(f.w, self.cm),
                 input_val(f.h, self.cm),
                 if f.group > 0 { format!("<span class=\"pill\">G{}</span>", f.group) } else { String::new() },
-                if f.locked { "<span class=\"pill\">locked</span>" } else { "" },
+                if self.held(f) { "<span class=\"pill\">locked</span>" } else { "" },
                 n = self.number(id)
             );
             if f.tbd {

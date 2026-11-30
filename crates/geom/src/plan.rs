@@ -472,13 +472,16 @@ impl Plan {
     /// (block id, width, height, members as (id, offset x, offset y, w, h)).
     pub fn autofit_proxy(&self) -> (Plan, Vec<(u32, f64, f64, Vec<(u32, f64, f64, f64, f64)>)>) {
         let mut p = self.clone();
+        for f in p.frames.iter_mut() {
+            f.locked = self.held(f);
+        }
         let mut blocks = vec![];
         let mut groups: Vec<u32> = self.frames.iter().map(|f| f.group).filter(|g| *g > 0).collect();
         groups.sort();
         groups.dedup();
         for g in groups {
             let fs: Vec<&Frame> = self.frames.iter().filter(|f| f.group == g).collect();
-            if fs.len() < 2 || fs.iter().any(|f| f.locked) {
+            if fs.len() < 2 || fs.iter().any(|f| self.held(f)) {
                 continue;
             }
             let l = fs.iter().map(|f| f.x).fold(f64::MAX, f64::min);
@@ -509,6 +512,15 @@ impl Plan {
             blocks.push((id, r - l, t - b, members));
         }
         (p, blocks)
+    }
+
+    /// Whether a frame must stay where it is: locked itself, or in a locked fill area.
+    pub fn held(&self, f: &Frame) -> bool {
+        f.locked || (f.area != 0 && self.areas.iter().any(|a| a.id == f.area && a.locked))
+    }
+    /// The locked area holding a frame, if any.
+    pub fn locked_area_of(&self, f: &Frame) -> Option<&Area> {
+        self.areas.iter().find(|a| a.id == f.area && a.locked)
     }
 
     /// Ids that act together with `id`: its whole group, or just itself.
@@ -829,8 +841,11 @@ impl Plan {
             }
         }
         for f in p.frames.iter_mut() {
-            if !p.areas.iter().any(|a| a.id == f.area) {
-                f.area = 0;
+            match p.areas.iter().find(|a| a.id == f.area) {
+                None => f.area = 0,
+                // the area's lock holds the frame; its own lock was only a copy of it
+                Some(a) if a.locked => f.locked = false,
+                _ => {}
             }
         }
         for l in j.arr("lines") {
@@ -1310,7 +1325,9 @@ pub fn run(prm: &Params, out: &mut Out) {
                     sess.plan.sel = Some(id);
                     let (px, py) = pointer_inches(&sess.plan, prm);
                     if let Some(f) = sess.plan.selected() {
-                        if f.locked {
+                        if let Some(a) = sess.plan.locked_area_of(f) {
+                            sess.msg = format!("That frame is held by the locked {}. Unlock it to move the frame.", a.name);
+                        } else if f.locked {
                             sess.msg = "That frame is locked. Unlock it to move it.".to_string();
                         } else {
                             sess.drag = Some((id, px - f.x, py - f.y, snapshot.clone()));
@@ -1463,7 +1480,7 @@ pub fn run(prm: &Params, out: &mut Out) {
                     if let Some(i) = sess.plan.idx(id) {
                         // the whole selection moves by the same amount, kept on the wall
                         let ids: Vec<u32> = if sess.plan.multi.len() > 1 && sess.plan.multi.contains(&id) { sess.plan.multi.clone() } else { vec![id] };
-                        let movers: Vec<usize> = ids.iter().filter_map(|m| sess.plan.idx(*m)).filter(|&k| !sess.plan.frames[k].locked).collect();
+                        let movers: Vec<usize> = ids.iter().filter_map(|m| sess.plan.idx(*m)).filter(|&k| !sess.plan.held(&sess.plan.frames[k])).collect();
                         let (mut dx, mut dy) = (nx - sess.plan.frames[i].x, ny - sess.plan.frames[i].y);
                         // snap to neighbours' edges and centres, the wall centre and the usual gap
                         if prm.s("alt") != "1" {
@@ -1531,8 +1548,9 @@ pub fn run(prm: &Params, out: &mut Out) {
                 };
                 for id in sess.plan.targets() {
                     if let Some(k) = sess.plan.idx(id) {
+                        let held = sess.plan.held(&sess.plan.frames[k]);
                         let f = &mut sess.plan.frames[k];
-                        if !f.locked {
+                        if !held {
                             f.x += dx;
                             f.y += dy;
                             record = true;
@@ -2086,6 +2104,12 @@ pub fn run(prm: &Params, out: &mut Out) {
             "lock" => {
                 let ids = sess.plan.targets();
                 let to = !sess.plan.selected().map_or(false, |f| f.locked);
+                let held_by: Vec<String> = {
+                    let p = &sess.plan;
+                    let mut v: Vec<String> = p.frames.iter().filter(|f| ids.contains(&f.id)).filter_map(|f| p.locked_area_of(f).map(|a| a.name.clone())).collect();
+                    v.dedup();
+                    v
+                };
                 let mut n = 0;
                 for f in sess.plan.frames.iter_mut().filter(|f| ids.contains(&f.id)) {
                     f.locked = to;
@@ -2093,6 +2117,9 @@ pub fn run(prm: &Params, out: &mut Out) {
                 }
                 if n > 0 {
                     sess.msg = format!("{} {}.", if n == 1 { "Frame".to_string() } else { format!("{n} frames") }, if to { "locked" } else { "unlocked" });
+                    if !to && !held_by.is_empty() {
+                        sess.msg = format!("{} {} still holds {}; unlock it there to move {}.", sess.msg, held_by.join(", "), if n == 1 { "it" } else { "them" }, if n == 1 { "it" } else { "them" });
+                    }
                     record = true;
                 }
             }
@@ -2208,7 +2235,10 @@ pub fn run(prm: &Params, out: &mut Out) {
             }
             "segments" => {
                 // split the flight into segments, numbered from where the plan starts
-                if let (Some((a, b)), true) = (sess.plan.flight_range(), sess.plan.stair.is_some()) {
+                let locked: Vec<String> = sess.plan.areas.iter().filter(|a| a.locked).map(|a| a.name.clone()).collect();
+                if !locked.is_empty() {
+                    sess.msg = format!("{} {} locked. Unlock or remove {} first, so no finished segment is lost.", locked.join(", "), if locked.len() == 1 { "is" } else { "are" }, if locked.len() == 1 { "it" } else { "them" });
+                } else if let (Some((a, b)), true) = (sess.plan.flight_range(), sess.plan.stair.is_some()) {
                     let n = (prm.f("n", 2.0).round() as usize).clamp(1, 8);
                     let from_top = prm.s("start") == "top";
                     let (ua, ub) = {
@@ -2218,9 +2248,6 @@ pub fn run(prm: &Params, out: &mut Out) {
                     let seg = (ub - ua) / n as f64;
                     let wh = sess.plan.wh;
                     for f in sess.plan.frames.iter_mut() {
-                        if sess.plan.areas.iter().any(|ar| ar.id == f.area && ar.locked) {
-                            f.locked = false;
-                        }
                         f.area = 0;
                     }
                     sess.plan.areas.clear();
@@ -2271,9 +2298,6 @@ pub fn run(prm: &Params, out: &mut Out) {
                     if let Some(a) = sess.plan.areas.iter_mut().find(|a| a.id == id) {
                         a.locked = !a.locked;
                         let (lk, name) = (a.locked, a.name.clone());
-                        for f in sess.plan.frames.iter_mut().filter(|f| f.area == id) {
-                            f.locked = lk;
-                        }
                         sess.msg = if lk { format!("{name} locked: its frames stay where they are.") } else { format!("{name} unlocked.") };
                         record = true;
                         with_sel = true;
@@ -2283,13 +2307,9 @@ pub fn run(prm: &Params, out: &mut Out) {
             "delarea" => {
                 if let Some(id) = arg.parse::<u32>().ok() {
                     if let Some(i) = sess.plan.areas.iter().position(|a| a.id == id) {
-                        let lk = sess.plan.areas[i].locked;
                         sess.plan.areas.remove(i);
                         for f in sess.plan.frames.iter_mut().filter(|f| f.area == id) {
                             f.area = 0;
-                            if lk {
-                                f.locked = false;
-                            }
                         }
                         record = true;
                         with_sel = true;
@@ -2322,10 +2342,10 @@ pub fn run(prm: &Params, out: &mut Out) {
                 let mut turned = 0;
                 for id in ids {
                     if let Some(i) = sess.plan.idx(id) {
-                        let f = &mut sess.plan.frames[i];
-                        if f.locked {
+                        if sess.plan.held(&sess.plan.frames[i]) {
                             continue;
                         }
+                        let f = &mut sess.plan.frames[i];
                         let (cx, cy) = (f.x + f.w / 2.0, f.y + f.h / 2.0);
                         if f.label == size_label(f.w, f.h) {
                             f.label = size_label(f.h, f.w);
@@ -2488,8 +2508,7 @@ fn share_out(plan: &mut Plan) -> usize {
     if open.is_empty() {
         return 0;
     }
-    let locked: Vec<u32> = plan.areas.iter().filter(|a| a.locked).map(|a| a.id).collect();
-    let ids: Vec<u32> = plan.frames.iter().filter(|f| !locked.contains(&f.area) && !f.locked).map(|f| f.id).collect();
+    let ids: Vec<u32> = plan.frames.iter().filter(|f| !plan.held(f)).map(|f| f.id).collect();
     for f in plan.frames.iter_mut().filter(|f| ids.contains(&f.id)) {
         f.area = 0;
     }
@@ -2687,7 +2706,7 @@ fn align(p: &mut Plan, how: &str) {
     if ids.is_empty() {
         return;
     }
-    let group: Vec<usize> = ids.iter().filter_map(|id| p.idx(*id)).filter(|&i| !p.frames[i].locked).collect();
+    let group: Vec<usize> = ids.iter().filter_map(|id| p.idx(*id)).filter(|&i| !p.held(&p.frames[i])).collect();
     let (l, b, r, t) = if ids.len() > 1 {
         let fs: Vec<&Frame> = ids.iter().filter_map(|id| p.idx(*id)).map(|i| &p.frames[i]).collect();
         (
@@ -2709,7 +2728,7 @@ fn align(p: &mut Plan, how: &str) {
         _ => {
             let hz = how == "dist_h";
             let mut g: Vec<usize> =
-                if group.len() >= 3 { group.clone() } else { (0..p.frames.len()).filter(|&i| !p.frames[i].locked).collect() };
+                if group.len() >= 3 { group.clone() } else { (0..p.frames.len()).filter(|&i| !p.held(&p.frames[i])).collect() };
             if g.len() < 3 {
                 return;
             }

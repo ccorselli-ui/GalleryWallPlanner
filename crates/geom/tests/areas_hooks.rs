@@ -72,7 +72,7 @@ fn area_fit_fills_its_box_and_lock_keeps_it() {
     let p = current();
     let after: Vec<(f64, f64)> = p.frames.iter().filter(|f| f.area == 1).map(|f| (f.x, f.y)).collect();
     assert_eq!(before, after, "a locked area's frames never move");
-    assert!(p.areas[0].locked && p.frames.iter().filter(|f| f.area == 1).all(|f| f.locked));
+    assert!(p.areas[0].locked && p.frames.iter().filter(|f| f.area == 1).all(|f| p.held(f) && !f.locked), "the area holds its frames; their own locks are untouched");
 
     // unlock and remove: frames are free again
     plan("cmd=arealock\narg=1");
@@ -153,4 +153,67 @@ fn old_project_files_keep_their_hooks() {
     let p = Plan::from_json(old).expect("old file parses");
     let hooks: Vec<u8> = p.frames.iter().map(|f| f.hooks).collect();
     assert_eq!(hooks, vec![1, 2, 0]);
+}
+
+#[test]
+fn segment_locks_stay_separate_from_frame_locks() {
+    plan("cmd=init\nscene=stair");
+    plan("cmd=segments\nstart=bottom\nn=2");
+    plan("cmd=areafitall");
+    // one frame of segment 1 is locked on its own before the segment is locked
+    let p = current();
+    let own = p.frames.iter().find(|f| f.area == 1).unwrap().id;
+    plan(&format!("cmd=sel\narg={own}"));
+    plan("cmd=lock");
+    plan("cmd=arealock\narg=1");
+    let seg1: Vec<(u32, f64, f64)> = current().frames.iter().filter(|f| f.area == 1).map(|f| (f.id, f.x, f.y)).collect();
+
+    // L on a frame in a locked segment does not free it
+    let other = seg1.iter().find(|s| s.0 != own).unwrap().0;
+    plan(&format!("cmd=sel\narg={other}"));
+    plan("cmd=lock");
+    let o = plan("cmd=lock");
+    assert!(msg(&o).contains("Segment 1 still holds it"), "{}", msg(&o));
+    for cmd in ["cmd=key\narg=ArrowRight\nshift=1", "cmd=rotate", "cmd=al_l"] {
+        plan(cmd);
+    }
+    // dragging it is refused too
+    let o = plan(&format!("cmd=down\narg={other}\nx=100\ny=100"));
+    assert!(msg(&o).contains("held by the locked Segment 1"), "{}", msg(&o));
+    plan("cmd=up");
+
+    // splitting again would throw the finished segment away: refused
+    let o = plan("cmd=segments\nstart=top\nn=3");
+    assert!(msg(&o).contains("Segment 1 is locked"), "{}", msg(&o));
+    // fitting everything, placing along the stairs, sharing out: segment 1 stays
+    plan("cmd=areafitall");
+    plan("cmd=autofit");
+    plan("cmd=sharearea");
+    plan("cmd=linear\ndatum=140\nspacing=48\noffset=100");
+    let p = current();
+    let now: Vec<(u32, f64, f64)> = p.frames.iter().filter(|f| f.area == 1).map(|f| (f.id, f.x, f.y)).collect();
+    assert_eq!(seg1, now, "a locked segment never moves");
+
+    // unlocking the segment keeps the frame's own lock, frees the rest
+    plan("cmd=arealock\narg=1");
+    let p = current();
+    for f in p.frames.iter().filter(|f| f.area == 1) {
+        assert_eq!(p.held(f), f.id == own, "frame {} held after unlock", f.id);
+    }
+    // the split works again once nothing is locked... except the frame's own lock, which is not a segment
+    let o = plan("cmd=segments\nstart=top\nn=3");
+    assert!(msg(&o).contains("3 segments from the top"), "{}", msg(&o));
+    assert!(current().frames.iter().any(|f| f.id == own && f.locked));
+}
+
+#[test]
+fn projects_from_the_first_area_version_unlock_cleanly() {
+    // the first version also locked the frames of a locked area
+    let old = r#"{"wall":{"width_mm":2400,"height_mm":1500},"frames":[
+        {"label":"a","width_mm":300,"height_mm":400,"left_mm":100,"bottom_mm":900,"locked":true,"area":1},
+        {"label":"b","width_mm":300,"height_mm":400,"left_mm":600,"bottom_mm":900,"locked":true}],
+        "areas":[{"id":1,"name":"Area 1","width_mm":1000,"height_mm":800,"left_mm":0,"bottom_mm":700,"locked":true,"style":"best"}]}"#;
+    let p = Plan::from_json(old).expect("parses");
+    assert!(!p.frames[0].locked && p.held(&p.frames[0]), "held by its area only");
+    assert!(p.frames[1].locked, "a frame outside any area keeps its own lock");
 }
