@@ -17,12 +17,12 @@
 
 ## Naming
 
-- Tool ids: `plan`, `stair`, `hang`, `tpl`.
+- Tool ids: `plan`, `tpl`.
 - Element ids for a tool start with a short tool prefix (for example `lp-` for the layout planner).
-- Page paths are lowercase with hyphens (`/hanging-calculator`).
+- Page paths are lowercase with hyphens (`/layout-planner`).
 
 ## Accessibility
 
 - Every control can be used from the keyboard and has a visible focus state.
 - Decorative SVG has `aria-hidden="true"`. Text has a contrast of at least 4.5:1, and controls at least 3:1.
-- Do not present a feature as finished when it is not. Pages that are not written yet say so (see `placeholder` in `crates/site/src/main.rs`).
+- Do not present a feature as finished when it is not. Do not link to pages that do not exist; the build refuses them.

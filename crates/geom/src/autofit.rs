@@ -68,6 +68,9 @@ pub struct FitOptions {
     pub cy: Option<f64>,
     /// keep every frame inside this part of the wall (x, y, w, h): a fill area
     pub bounds: Option<Rect>,
+    /// the part of the wall to centre on and fill (a fill area without its
+    /// edge overlap or keep distance); defaults to `bounds`
+    pub aim: Option<Rect>,
     /// fill the bounds: prefer arrangements that cover them, with wider gaps if that helps
     pub fill: bool,
 }
@@ -692,6 +695,7 @@ fn flow_layout(field: &Field, pieces: &[Piece], gap: f64, aspect_t: f64, name: &
                 sym: field.sym,
                 cm: field.cm,
                 bounds: field.bounds,
+                aim_box: field.aim_box,
                 fill: field.fill,
             };
             for q in &placed {
@@ -1081,6 +1085,8 @@ struct Field {
     cm: bool,
     /// the fill area every frame must stay inside
     bounds: Option<Rect>,
+    /// the fill area to centre on and fill (inside or around `bounds`)
+    aim_box: Option<Rect>,
     fill: bool,
 }
 
@@ -1113,7 +1119,8 @@ impl Field {
             f
         });
         let mut stair = floor.as_ref().and_then(StairCtx::new);
-        if let (Some(sc), Some(b)) = (stair.as_mut(), opts.bounds) {
+        let aim_box = opts.aim.or(opts.bounds);
+        if let (Some(sc), Some(b)) = (stair.as_mut(), aim_box) {
             // a segment of the flight: lines along the stairs are centred on it and fill it
             sc.a = sc.a.max(b.0);
             sc.b = sc.b.min(b.0 + b.2).max(sc.a + 1.0);
@@ -1143,6 +1150,7 @@ impl Field {
             sym: if opts.symmetric { 3.0 } else { 1.0 },
             cm: p.cm,
             bounds: opts.bounds,
+            aim_box,
             fill: opts.fill,
         }
     }
@@ -1157,7 +1165,7 @@ impl Field {
 
     /// The free area the arrangement is aimed at (above furniture, if any).
     fn free_box(&self) -> (f64, f64) {
-        if let Some((bx, by, bw, bh)) = self.bounds {
+        if let Some((bx, by, bw, bh)) = self.aim_box {
             let w = (bx + bw).min(self.ww - self.margin) - bx.max(self.margin);
             let h = if self.stair.is_some() {
                 // a stair segment: the height left above the stairs at its middle
@@ -1185,7 +1193,7 @@ impl Field {
         if let Some(fp) = &self.floor {
             // over the middle of the flight's visible part (or of the segment), at the datum above the nosings
             let (a, b) = fp.flight_range().unwrap_or((0.0, self.ww));
-            let (a, b) = match self.bounds {
+            let (a, b) = match self.aim_box {
                 Some((bx, _, bw, _)) => (a.max(bx), b.min(bx + bw)),
                 None => (a, b),
             };
@@ -1206,7 +1214,7 @@ impl Field {
     }
 
     fn target_auto(&self, h: f64) -> (f64, f64) {
-        if let Some((bx, by, bw, bh)) = self.bounds {
+        if let Some((bx, by, bw, bh)) = self.aim_box {
             let top = (by + bh).min(self.top());
             return (bx + bw / 2.0, (by + top) / 2.0);
         }
@@ -1266,7 +1274,7 @@ impl Field {
         let area: f64 = lay.items.iter().map(|i| i.3 * i.4).sum::<f64>().max(0.01);
         let wx = lay.items.iter().map(|i| (i.1 + i.3 / 2.0) * i.3 * i.4).sum::<f64>() / area;
         let cx = 0.5 * (x + lay.w / 2.0) + 0.5 * (x + wx);
-        let (sw, sh) = match self.bounds {
+        let (sw, sh) = match self.aim_box {
             Some(b) => (b.2, b.3),
             None => (self.ww, self.top()),
         };
@@ -1693,7 +1701,7 @@ pub fn run(p: &Plan, variant: usize, opts: &FitOptions) -> FitResult {
             len_text(round16(cx), p.cm),
             len_text(round16(cy), p.cm),
             over,
-            lay.w / opts.bounds.map(|b| b.2).unwrap_or(p.ww).max(1.0) * 100.0,
+            lay.w / opts.aim.or(opts.bounds).map(|b| b.2).unwrap_or(p.ww).max(1.0) * 100.0,
             if opts.bounds.is_some() { "area" } else { "wall" },
             if count > 1 { format!(" Press again for another arrangement ({} of {}).", shown + 1, count) } else { String::new() }
         );
@@ -1720,7 +1728,7 @@ pub fn run(p: &Plan, variant: usize, opts: &FitOptions) -> FitResult {
             let mut done = false;
             for (w, h) in options {
                 let single = Layout { kind: "single", name: String::new(), items: vec![(f.id, 0.0, 0.0, w, h)], w, h, score: 0.0 };
-                let mut fld = Field { ww: field.ww, wh: field.wh, margin: field.margin, obstacles: field.obstacles.clone(), furniture: field.furniture, furn_clear: field.furn_clear, limit: field.limit, floor: field.floor.clone(), datum: field.datum, stair: field.stair.clone(), aim_x: field.aim_x, aim_y: field.aim_y, sym: field.sym, cm: field.cm, bounds: field.bounds, fill: field.fill };
+                let mut fld = Field { ww: field.ww, wh: field.wh, margin: field.margin, obstacles: field.obstacles.clone(), furniture: field.furniture, furn_clear: field.furn_clear, limit: field.limit, floor: field.floor.clone(), datum: field.datum, stair: field.stair.clone(), aim_x: field.aim_x, aim_y: field.aim_y, sym: field.sym, cm: field.cm, bounds: field.bounds, aim_box: field.aim_box, fill: field.fill };
                 for r in &placed {
                     fld.obstacles.push((r.0 - gap, r.1 - gap, r.2 + 2.0 * gap, r.3 + 2.0 * gap));
                 }

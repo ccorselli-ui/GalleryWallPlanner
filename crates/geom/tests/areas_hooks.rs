@@ -94,6 +94,13 @@ fn stair_segments_start_from_the_top_and_fit_each_segment() {
     assert!(p.areas[0].x > p.areas[1].x, "segment 1 starts at the top of the flight");
     assert!(p.frames.iter().all(|f| f.area != 0), "every frame is shared out");
     assert!(p.areas.iter().all(|a| p.frames.iter().any(|f| f.area == a.id)), "no empty segment");
+    // every frame shows which segment it belongs to: a coloured tag on the drawing and in its label
+    let c = o.get("lp-canvas");
+    let n1 = p.frames.iter().filter(|f| f.area == 1).count();
+    let n2 = p.frames.iter().filter(|f| f.area == 2).count();
+    assert_eq!(c.matches("<span class=\"fra\">S1</span>").count(), n1, "segment 1 tags");
+    assert_eq!(c.matches("<span class=\"fra\">S2</span>").count(), n2, "segment 2 tags");
+    assert_eq!(c.matches(", in Segment 1").count(), n1);
 
     let o = plan("cmd=areafitall");
     println!("fit all: {}", msg(&o));
@@ -216,4 +223,211 @@ fn projects_from_the_first_area_version_unlock_cleanly() {
     let p = Plan::from_json(old).expect("parses");
     assert!(!p.frames[0].locked && p.held(&p.frames[0]), "held by its area only");
     assert!(p.frames[1].locked, "a frame outside any area keeps its own lock");
+}
+
+/// Two frames overlap (touching edges do not count).
+fn clash(a: &geom::plan::Frame, b: &geom::plan::Frame) -> bool {
+    a.x < b.x + b.w - 1e-6 && b.x < a.x + a.w - 1e-6 && a.y < b.y + b.h - 1e-6 && b.y < a.y + a.h - 1e-6
+}
+
+#[test]
+fn segments_keep_a_distance_from_their_edges() {
+    plan("cmd=init\nscene=stair\nunit=cm");
+    let o = plan("cmd=segments\nstart=bottom\nn=2\nedges=keep\nedge=10");
+    assert!(msg(&o).contains("2 segments"), "{}", msg(&o));
+    let p = current();
+    let d = 10.0 / 2.54;
+    assert!(p.areas.iter().all(|a| !a.overlap && (a.edge - d).abs() < 0.01), "every segment keeps the distance");
+    let o = plan("cmd=areafitall");
+    println!("keep: {}", msg(&o));
+    let p = current();
+    for a in &p.areas {
+        for f in p.frames.iter().filter(|f| f.area == a.id) {
+            assert!(f.x >= a.x + d - 0.05 && f.x + f.w <= a.x + a.w - d + 0.05, "{} keeps {d} in from its sides: frame at {}..{}, area {}..{}", a.name, f.x, f.x + f.w, a.x, a.x + a.w);
+        }
+    }
+    // one segment can be changed on its own, and the setting survives the project file
+    plan("cmd=area\narg=2\nname=edges\nvalue=overlap");
+    plan("cmd=area\narg=2\nname=edge\nvalue=15");
+    let p = current();
+    assert!(p.areas[1].overlap && (p.areas[1].edge - 15.0 / 2.54).abs() < 0.01);
+    assert!(!p.areas[0].overlap);
+    // clearing the field means exactly the segment
+    plan("cmd=area\narg=2\nname=edge\nvalue=");
+    assert_eq!(current().areas[1].edge, 0.0);
+}
+
+#[test]
+fn overlapping_segments_avoid_the_frames_of_their_neighbours() {
+    plan("cmd=init\nscene=stair\nunit=cm");
+    plan("cmd=segments\nstart=bottom\nn=3\nedges=overlap\nedge=20");
+    let o = plan("cmd=areafitall");
+    println!("overlap: {}", msg(&o));
+    let p = current();
+    let d = 20.0 / 2.54;
+    assert!(p.areas.iter().all(|a| a.overlap && (a.edge - d).abs() < 0.01));
+    for a in &p.areas {
+        assert!(inside(&p, a.id), "{} stays within its overlap", a.name);
+    }
+    // frames of different segments never collide, even where the segments overlap
+    for (i, f) in p.frames.iter().enumerate() {
+        for g in &p.frames[i + 1..] {
+            assert!(!clash(f, g), "frames {} (segment {}) and {} (segment {}) overlap", f.id, f.area, g.id, g.area);
+        }
+    }
+    // refitting the middle segment keeps clear of both placed neighbours
+    for _ in 0..3 {
+        plan("cmd=areafit\narg=2");
+        let p = current();
+        for f in p.frames.iter().filter(|f| f.area == 2) {
+            assert!(p.frames.iter().filter(|g| g.area != 2).all(|g| !clash(f, g)), "segment 2 frame {} hits a neighbour", f.id);
+        }
+    }
+}
+
+/// Wall inches to the drawing's coordinates, as the page sends a pointer.
+fn at(p: &Plan, x: f64, y: f64) -> String {
+    let pl = geom::svg::Plot::new(p.ww, p.wh, p.view_w, p.view_h, p.cm, true);
+    format!("x={}\ny={}", pl.lx + x * pl.s(), pl.ph - y * pl.s())
+}
+/// Drag area `id` by handle `h` from `from` to `to` (wall inches).
+fn drag_handle(id: u32, h: &str, from: (f64, f64), to: (f64, f64), alt: bool) -> Out {
+    let p = current();
+    plan(&format!("cmd=adown\narg={id}\nh={h}\n{}", at(&p, from.0, from.1)));
+    plan(&format!("cmd=move\nalt={}\n{}", if alt { 1 } else { 0 }, at(&p, to.0, to.1)));
+    plan("cmd=up")
+}
+
+#[test]
+fn areas_resize_by_their_handles_and_neighbours_follow() {
+    plan("cmd=init\nscene=stair");
+    plan("cmd=snap\nvalue=0");
+    plan("cmd=segments\nstart=bottom\nn=2");
+    let p0 = current();
+    let (a1, a2) = (p0.areas[0].clone(), p0.areas[1].clone());
+    assert!((a1.x + a1.w - a2.x).abs() < 0.05, "split segments touch");
+    let frames0: Vec<(f64, f64)> = p0.frames.iter().map(|f| (f.x, f.y)).collect();
+    // every unlocked area has eight handles
+    let c = plan("cmd=sel").get("lp-canvas");
+    assert_eq!(c.matches("class=\"ah ").count(), 16, "8 handles on each of 2 areas");
+
+    // drag the shared edge 10 in to the right: segment 2 gives way
+    let edge = a1.x + a1.w;
+    let o = drag_handle(1, "e", (edge, a1.y + a1.h / 2.0), (edge + 10.0, a1.y + a1.h / 2.0), false);
+    assert!(msg(&o).contains("Segment 1 resized"), "{}", msg(&o));
+    let p = current();
+    assert!((p.areas[0].w - (a1.w + 10.0)).abs() < 0.01, "segment 1 is wider: {}", p.areas[0].w);
+    assert!((p.areas[1].x - (a2.x + 10.0)).abs() < 0.01, "segment 2 starts where segment 1 ends");
+    assert!((p.areas[1].x + p.areas[1].w - (a2.x + a2.w)).abs() < 0.01, "segment 2 keeps its far edge");
+    assert_eq!(frames0, p.frames.iter().map(|f| (f.x, f.y)).collect::<Vec<_>>(), "resizing never moves frames");
+
+    // undo puts both back in one step
+    plan("cmd=undo");
+    let p = current();
+    assert!((p.areas[0].w - a1.w).abs() < 0.01 && (p.areas[1].x - a2.x).abs() < 0.01);
+
+    // Alt: only this area changes, so the two overlap
+    drag_handle(1, "e", (edge, 50.0), (edge + 10.0, 50.0), true);
+    let p = current();
+    assert!((p.areas[0].w - (a1.w + 10.0)).abs() < 0.01);
+    assert!((p.areas[1].x - a2.x).abs() < 0.01, "with Alt the neighbour stays");
+    plan("cmd=undo");
+
+    // a neighbour is never squeezed below the smallest size
+    drag_handle(1, "e", (edge, 50.0), (a2.x + a2.w + 50.0, 50.0), false);
+    let p = current();
+    assert!(p.areas[1].w >= 4.0 - 1e-9, "segment 2 keeps at least 4 in: {}", p.areas[1].w);
+    assert!((p.areas[1].x + p.areas[1].w - (a2.x + a2.w)).abs() < 0.01);
+    plan("cmd=undo");
+
+    // a corner moves two edges; the area never turns inside out
+    let o = drag_handle(2, "sw", (a2.x, a2.y), (a2.x + a2.w + 30.0, a2.y + 20.0), true);
+    assert!(msg(&o).contains("resized"), "{}", msg(&o));
+    let p = current();
+    assert!(p.areas[1].w >= 4.0 - 1e-9 && p.areas[1].h > 0.0);
+    assert!((p.areas[1].y - (a2.y + 20.0)).abs() < 0.01, "bottom edge followed the pointer");
+    plan("cmd=undo");
+
+    // a locked area cannot be resized and shows no handles
+    plan("cmd=arealock\narg=1");
+    let p = current();
+    let o = plan(&format!("cmd=adown\narg=1\nh=e\n{}", at(&p, edge, 50.0)));
+    assert!(msg(&o).contains("Unlock it to resize it"), "{}", msg(&o));
+    plan("cmd=up");
+    let c = plan("cmd=sel").get("lp-canvas");
+    assert_eq!(c.matches("class=\"ah ").count(), 8, "only the unlocked area has handles");
+    // ...and a locked neighbour does not follow
+    drag_handle(2, "w", (a2.x, 50.0), (a2.x - 10.0, 50.0), false);
+    let p = current();
+    assert!((p.areas[0].w - a1.w).abs() < 0.01, "locked segment 1 kept its size");
+    assert!((p.areas[1].x - (a2.x - 10.0)).abs() < 0.01);
+}
+
+/// Side-by-side areas across a plain wall, each `keep` cm from its edges, with
+/// `extra` more 30 x 40 cm frames shared out over them.
+fn side_by_side(n: u32, keep: &str, extra: usize) {
+    plan("cmd=init\nscene=plan");
+    plan("cmd=newplan");
+    for _ in 0..extra {
+        plan("cmd=addcustom\nw=30\nh=40\nn=1");
+    }
+    plan("cmd=selnone");
+    let p = current();
+    let w = p.ww / n as f64;
+    for k in 0..n {
+        plan("cmd=addarea");
+        let id = k + 1;
+        for (name, v) in [("x", k as f64 * w), ("y", p.wh * 0.25), ("w", w), ("h", p.wh * 0.5)] {
+            plan(&format!("cmd=area\narg={id}\nname={name}\nvalue={}", v * if p.cm { 2.54 } else { 1.0 }));
+        }
+        plan(&format!("cmd=area\narg={id}\nname=edge\nvalue={keep}"));
+    }
+    plan("cmd=sharearea");
+}
+
+#[test]
+fn fit_all_moves_frames_to_areas_with_room_and_never_stacks_them() {
+    // four narrow areas: Area 3 cannot take both of its frames side by side
+    side_by_side(4, "10", 0);
+    let o = plan("cmd=areafitall");
+    let m = msg(&o);
+    assert!(m.contains("moved to"), "{m}");
+    assert!(ok(&o), "{m} / {}", o.get("lp-fit"));
+    let p = current();
+    for a in &p.areas {
+        assert!(inside(&p, a.id), "{} keeps its frames inside: {m}", a.name);
+    }
+
+    // too many frames for the areas: the ones left over are set aside on free
+    // wall space and named, never left on top of a placed frame
+    for (n, keep, extra) in [(2, "0", 4), (1, "10", 4), (3, "10", 4)] {
+        side_by_side(n, keep, extra);
+        let o = plan("cmd=areafitall");
+        let m = msg(&o);
+        assert!(m.contains("not fit in any area and w"), "{n} areas: {m}");
+        let p = current();
+        for (i, f) in p.frames.iter().enumerate() {
+            for g in &p.frames[i + 1..] {
+                assert!(!clash(f, g), "{n} areas: frames {} and {} overlap: {m}", f.id, g.id);
+            }
+        }
+    }
+}
+
+#[test]
+fn fitting_an_area_that_is_too_small_names_the_frames_and_sets_them_aside() {
+    side_by_side(4, "10", 0);
+    let o = plan("cmd=areafit\narg=3");
+    let m = msg(&o);
+    assert!(m.starts_with("Area 3 is too small for its frames"), "{m}");
+    assert!(m.contains("set aside"), "{m}");
+    // the frame set aside sits clear of every other frame (frames of other
+    // areas that are still waiting for their own Fit may overlap each other)
+    let p = current();
+    let a = p.areas.iter().find(|a| a.id == 3).unwrap();
+    let aside: Vec<_> = p.frames.iter().filter(|f| f.area == 3 && !a.holds(f)).collect();
+    assert_eq!(aside.len(), 1, "{m}");
+    for g in p.frames.iter().filter(|g| g.id != aside[0].id) {
+        assert!(!clash(aside[0], g), "set-aside frame {} overlaps {}: {m}", aside[0].id, g.id);
+    }
 }

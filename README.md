@@ -9,7 +9,6 @@ It has four tools:
 | --- | --- | --- |
 | Layout planner | `/layout-planner` | Puts frames on a measured wall. You can drag them, lock them, use Auto fit, add a wall photo, and print the nail marks. |
 | Staircase | `/staircase` (also `/`) | Plans level frames up a staircase. It uses the rise and run, up to three wall segments and an optional handrail. |
-| Hanging calculator | `/hanging-calculator` | Hangs one centred row of equal frames. |
 | Templates | `/templates` | Five arrangements with measurements, scaled to your wall. |
 
 ## What lives in this folder
@@ -61,7 +60,7 @@ See [docs/building.md](docs/building.md) for the toolchain setup.
 | Term | Meaning |
 | --- | --- |
 | Engine | `crates/geom`. It does all the maths and drawing. The generator and the WebAssembly module both use it. |
-| Tool id | The engine's name for a tool: `plan`, `stair`, `hang` or `tpl`. |
+| Tool id | The engine's name for a tool: `plan` or `tpl`. |
 | Update | One change the engine sends back to the page: new HTML for an element, a new input value, or an action. |
 | Datum | The bottom-left corner of the wall. Every position in the planner is measured from it. |
 | Keep-clear zone | An area such as a switch, a door or furniture that frames must not cover. |
@@ -70,4 +69,3 @@ See [docs/building.md](docs/building.md) for the toolchain setup.
 | Segment | A fill area that covers part of a staircase flight. Segments are numbered from the end where the plan starts (bottom or top). |
 | Hooks | Where a frame hangs: none yet, one centred hook, or a mirrored pair. Set by "down from the top" and "in from each side". Only the position counts, not the hanger type. |
 | Climb coordinate | On a staircase, the distance along the stairs from where they start (`u`). |
-| Reading page | A page that only has text, such as `/ideas` or a placeholder guide. |

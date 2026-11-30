@@ -12,12 +12,11 @@
 
 pub mod autofit;
 pub mod fmt;
-pub mod hang;
+pub mod hangguide;
 pub mod json;
 pub mod plan;
 pub mod planstair;
 pub mod planview;
-pub mod stair;
 pub mod svg;
 pub mod tpl;
 
@@ -88,8 +87,6 @@ pub fn handle(tool: &str, input: &str) -> String {
     let p = Params::parse(input);
     let mut out = Out::default();
     match tool {
-        "stair" => stair::run(&p, &mut out),
-        "hang" => hang::run(&p, &mut out),
         "tpl" => tpl::run(&p, &mut out),
         "plan" => plan::run(&p, &mut out),
         _ => {}

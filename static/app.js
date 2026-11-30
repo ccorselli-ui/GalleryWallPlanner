@@ -1,6 +1,6 @@
 // Thin bridge between the page and the Rust planner compiled to WebAssembly.
 // All maths, drawing and HTML for the tools is produced in Rust; this file only
-// runs the application shell (panels, theme, tabs) and forwards events.
+// runs the application shell (panels, theme) and forwards events.
 (function () {
   "use strict";
   var wasm = null;
@@ -33,11 +33,7 @@
     var what = b.getAttribute("data-ui");
     if (what === "left" || what === "right") togglePanel(what);
     else if (what === "close") app.classList.remove("open-left", "open-right");
-    else if (what === "guide") {
-      if (small()) { app.classList.remove("open-left"); app.classList.add("open-right"); }
-      else if (root.classList.contains("no-right")) togglePanel("right");
-      var gt = document.getElementById("tab-guide"); if (gt) gt.click();
-    } else if (what === "shortcuts") {
+    else if (what === "shortcuts") {
       var dlg = document.getElementById("kbd"); if (dlg && dlg.showModal) dlg.showModal();
     } else if (what === "grid") {
       var gc = document.getElementById("lp-grid");
@@ -50,13 +46,6 @@
       root.setAttribute("data-theme", next);
       try { localStorage.setItem("pwp-theme", next); } catch (err) {}
     }
-  });
-  document.querySelectorAll("[data-tab]").forEach(function (t) {
-    t.addEventListener("click", function () {
-      var name = t.getAttribute("data-tab");
-      document.querySelectorAll("[data-tab]").forEach(function (o) { o.setAttribute("aria-selected", o === t ? "true" : "false"); });
-      document.querySelectorAll("[data-panel]").forEach(function (p) { p.hidden = p.getAttribute("data-panel") !== name; });
-    });
   });
   // ---------- menu bar ----------
   var bars = document.querySelectorAll(".menubar details");
@@ -73,7 +62,7 @@
     if (!e.target.closest(".menubar")) closeMenus(null);
   });
 
-  // ---------- planning steps (Wall, Pictures, Layout) ----------
+  // ---------- planning steps (Wall, Pictures, Layout, Hang) ----------
   var stepKey = "pwp-step" + location.pathname;
   function setStep(n, save) {
     var body = document.querySelector(".flow-body");
@@ -95,7 +84,7 @@
     if (small() && !g.closest(".side-left")) { app.classList.remove("open-right"); app.classList.add("open-left"); }
     else if (!small() && root.classList.contains("no-left")) togglePanel("left");
   });
-  try { var st0 = localStorage.getItem(stepKey); if (st0) setStep(String(Math.min(3, parseInt(st0, 10) || 1)), false); } catch (e) {}
+  try { var st0 = localStorage.getItem(stepKey); if (st0) setStep(String(Math.min(4, parseInt(st0, 10) || 1)), false); } catch (e) {}
   document.addEventListener("click", function (e) {
     var am = e.target.closest(".appmenu .am-b");
     if (am) { var d = am.closest("details"); if (d) d.open = false; }
@@ -116,7 +105,6 @@
   } catch (e) {}
   document.querySelectorAll("details.sec").forEach(function (d) { d.addEventListener("toggle", saveSecs); });
 
-  // links inside the guide that point at sections open the guide tab first
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") { app.classList.remove("open-left", "open-right"); closeMenus(null); }
   });
@@ -163,7 +151,7 @@
     // inside the Mac app: the native menu bar replaces the page menu, and the
     // website-only parts (articles, links to web pages) are left out
     root.classList.add("in-app");
-    var appPages = ["/", "/layout-planner", "/staircase", "/hanging-calculator", "/templates"];
+    var appPages = ["/", "/layout-planner", "/staircase", "/templates"];
     document.addEventListener("click", function (e) {
       var a = e.target.closest("a[href]");
       if (!a) return;
@@ -268,14 +256,13 @@
     return { w: Math.max(0, Math.round(w)), h: Math.max(160, Math.round(h)) };
   }
 
-  // ---------- form tools (staircase, calculator, templates) ----------
+  // ---------- form tools (templates) ----------
   function formParams(root, changed) {
     var p = { _changed: changed || "" };
-    var tool = root.getAttribute("data-tool");
-    var box = root.querySelector(tool === "tpl" ? ".tpc-prev" : "#st-svg, #hg-svg");
+    var box = root.querySelector(".tpc-prev");
     if (box) {
-      var s = stageSize(box, tool === "tpl" ? 0 : 150);
-      if (s.w) { p.pxw = s.w; if (tool !== "tpl") p.pxh = s.h; }
+      var s = stageSize(box, 0);
+      if (s.w) p.pxw = s.w;
     }
     root.querySelectorAll("input[name],select[name]").forEach(function (el) {
       if (el.type === "checkbox") p[el.name] = el.checked ? "1" : "0";
@@ -300,7 +287,7 @@
       var cmd = b.getAttribute("data-cmd");
       if (cmd === "print") {
         if (desktop) {
-          // print the calculator page from the browser, with its own styles inlined
+          // print the page from the browser, with its own styles inlined
           var css = [].map.call(document.styleSheets, function (s) { try { return [].map.call(s.cssRules, function (r) { return r.cssText; }).join("\n"); } catch (e) { return ""; } }).join("\n");
           var page = "<!doctype html><html data-theme=\"light\"><head><meta charset=\"utf-8\"><title>Picture hanging plan</title><style>" + css + "</style></head><body>" + (document.querySelector(".work") || document.body).innerHTML + "<script>setTimeout(function(){print()},400)<\/script></body></html>";
           desktop.invoke("open_sheet", { name: "picture-hanging-plan.html", html: page });
@@ -327,7 +314,18 @@
       if (st) st.setAttribute("aria-pressed", on ? "true" : "false");
       app.classList.toggle("seltool", on);
     };
-    if (st) st.addEventListener("click", function () { setSelTool(!selTool); });
+    if (st) st.addEventListener("click", function () { setSelTool(!selTool); if (selTool) setMeasTool(false); });
+    // measuring tool: the engine snaps the ends and draws the line
+    var measTool = false, measDrag = false;
+    var mt = document.getElementById("lp-meastool");
+    var setMeasTool = function (on) {
+      if (on === measTool) return;
+      measTool = on;
+      if (mt) mt.setAttribute("aria-pressed", on ? "true" : "false");
+      app.classList.toggle("meastool", on);
+      if (on) setSelTool(false); else plan({ cmd: "mclear" });
+    };
+    if (mt) mt.addEventListener("click", function () { setMeasTool(!measTool); });
 
     // pictures are made smaller before they are kept, so projects stay light
     function shrink(dataUrl, max, done) {
@@ -502,15 +500,34 @@
     };
     window.addEventListener("pointerup", endTouch, true);
     window.addEventListener("pointercancel", endTouch, true);
+    canvas.addEventListener("pointerdown", function (e) {
+      if (!measTool || e.button !== 0 || spaceDown || pinch) return;
+      var p = svgPoint(e);
+      if (!p) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      measDrag = true;
+      plan({ cmd: "mdown", x: p.x, y: p.y });
+    }, true);
+    window.addEventListener("pointermove", function (e) {
+      if (!measDrag) return;
+      var p = svgPoint(e);
+      if (p) plan({ cmd: "mmove", x: p.x, y: p.y, shift: e.shiftKey ? "1" : "0" });
+    });
+    window.addEventListener("pointerup", function (e) {
+      if (!measDrag) return;
+      measDrag = false;
+      var p = svgPoint(e);
+      if (p) plan({ cmd: "mup", x: p.x, y: p.y, shift: e.shiftKey ? "1" : "0" });
+    });
 
     canvas.addEventListener("pointerdown", function (e) {
-      var zb = e.target.closest(".zb"), lg = e.target.closest("[data-line]"), ab = e.target.closest(".ab");
+      var zb = e.target.closest(".zb"), lg = e.target.closest("[data-line]"), ab = e.target.closest(".ab, .ah, .ae");
       if (zb || lg || ab) {
         e.preventDefault();
         var zp = svgPoint(e);
         if (!zp) return;
         dragging = true;
-        if (ab) plan({ cmd: "adown", arg: ab.getAttribute("data-area"), x: zp.x, y: zp.y });
+        if (ab) plan({ cmd: "adown", arg: ab.getAttribute("data-area"), h: ab.getAttribute("data-h") || "", x: zp.x, y: zp.y });
         else if (zb) plan({ cmd: "zdown", arg: zb.getAttribute("data-zone"), x: zp.x, y: zp.y });
         else plan({ cmd: "ldown", arg: lg.getAttribute("data-line"), x: zp.x, y: zp.y });
         return;
@@ -573,8 +590,8 @@
       if ((e.ctrlKey || e.metaKey) && (k === "y" || k === "Y")) { e.preventDefault(); plan({ cmd: "redo" }); return; }
       if ((e.ctrlKey || e.metaKey) && (k === "a" || k === "A")) { e.preventDefault(); plan({ cmd: "selall" }); return; }
       if ((e.ctrlKey || e.metaKey) && (k === "g" || k === "G")) { e.preventDefault(); plan({ cmd: e.shiftKey ? "ungroup" : "group" }); return; }
-      if (k === "Escape") { plan({ cmd: "selnone" }); return; }
-      if (/^[1-3]$/.test(k) && !e.ctrlKey && !e.metaKey && !e.altKey) { setStep(k, true); return; }
+      if (k === "Escape") { if (measTool) setMeasTool(false); else plan({ cmd: "selnone" }); return; }
+      if (/^[1-4]$/.test(k) && !e.ctrlKey && !e.metaKey && !e.altKey) { setStep(k, true); return; }
       if ((k === "+" || k === "=") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setZoom(zoom * 1.25); return; }
       if ((k === "-" || k === "_") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setZoom(zoom / 1.25); return; }
       if (k === "0" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setZoom(1); return; }
@@ -585,7 +602,8 @@
       else if (k === "d" || k === "D") plan({ cmd: "dup" });
       else if (k === "l" || k === "L") plan({ cmd: "lock" });
       else if (k === "f" || k === "F") plan(fitOpts());
-      else if (k === "s" || k === "S") setSelTool(!selTool);
+      else if (k === "s" || k === "S") { setSelTool(!selTool); if (selTool) setMeasTool(false); }
+      else if (k === "m" || k === "M") setMeasTool(!measTool);
       else if (k === "?") { var dlg = document.getElementById("kbd"); if (dlg && dlg.showModal) dlg.showModal(); }
     });
 
@@ -605,7 +623,7 @@
       if (cmd === "newplan" && !window.confirm("Start a new plan on this page? The current one is replaced (export it first if you want to keep it).")) return;
       if (cmd === "addzone") return plan({ cmd: cmd, arg: val("lp-zkind"), w: val("lp-zw"), h: val("lp-zh"), c: val("lp-zc") });
       if (cmd === "autofit") { var fo = fitOpts(); if (b.hasAttribute("data-only")) fo.only = "1"; return plan(fo); }
-      if (cmd === "segments") return plan({ cmd: cmd, start: val("ar-start"), n: val("ar-n") });
+      if (cmd === "segments") return plan({ cmd: cmd, start: val("ar-start"), n: val("ar-n"), edges: val("ar-edges"), edge: val("ar-edge") });
       if (cmd === "linear") return plan({ cmd: "linear", datum: val("sc-datum"), spacing: val("sc-spacing"), offset: val("sc-offset") });
       if (cmd === "addline") return plan({ cmd: "addline", arg: val("lp-lk"), value: val("lp-lv"), label: val("lp-ll") });
       if (cmd === "imgpick") return pick("lp-imgfile", false, function (d) { shrink(d, 800, function (small) { plan({ cmd: "img", data: small }); }); });
@@ -677,7 +695,9 @@
   }
 
   if (document.querySelector("[data-tool]") && window.WebAssembly) {
-    var url = "/planner.wasm";
+    // the build stamps its version on the page, so a new engine is never taken from the cache
+    var bv = document.querySelector('meta[name="pwp-build"]');
+    var url = "/planner.wasm" + (bv ? "?v=" + bv.getAttribute("content") : "");
     var go = function (res) { wasm = res.instance.exports; start(); };
     var slow = function () { fetch(url).then(function (r) { return r.arrayBuffer(); }).then(function (b) { return WebAssembly.instantiate(b, {}); }).then(go); };
     if (WebAssembly.instantiateStreaming) WebAssembly.instantiateStreaming(fetch(url), {}).then(go).catch(slow);

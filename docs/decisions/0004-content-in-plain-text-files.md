@@ -1,6 +1,6 @@
 # 0004: Page text lives in plain `.txt` files
 
-- Status: Accepted
+- Status: Accepted (narrowed by [0007](0007-app-without-guides.md): only titles, descriptions and the print note remain)
 - Date: 2026-11-27
 
 ## Context

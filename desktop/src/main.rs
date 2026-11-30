@@ -169,8 +169,7 @@ fn build_menu<R: tauri::Runtime>(h: &tauri::AppHandle<R>) -> tauri::Result<Menu<
             &sep()?,
             &item("go:/layout-planner", "Wall Planner", Some("CmdOrCtrl+1"))?,
             &item("go:/staircase", "Staircase", Some("CmdOrCtrl+2"))?,
-            &item("go:/hanging-calculator", "Hanging Calculator", Some("CmdOrCtrl+3"))?,
-            &item("go:/templates", "Templates", Some("CmdOrCtrl+4"))?,
+            &item("go:/templates", "Templates", Some("CmdOrCtrl+3"))?,
             &sep()?,
             &PredefinedMenuItem::fullscreen(h, None)?,
         ],
@@ -185,7 +184,7 @@ fn build_menu<R: tauri::Runtime>(h: &tauri::AppHandle<R>) -> tauri::Result<Menu<
         h,
         "Help",
         true,
-        &[&item("ui:guide", "Planner Guide", None)?, &item("ui:shortcuts", "Keyboard Shortcuts", Some("CmdOrCtrl+/"))?],
+        &[&item("ui:shortcuts", "Keyboard Shortcuts", Some("CmdOrCtrl+/"))?],
     )?;
     Menu::with_items(h, &[&app_menu, &file, &edit, &arrange, &view, &window, &help])
 }

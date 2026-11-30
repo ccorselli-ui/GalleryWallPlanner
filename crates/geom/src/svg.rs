@@ -87,9 +87,17 @@ impl Plot {
             self.ph - 0.5
         )
     }
-    /// Left and bottom rulers. Tick and label spacing adapt to the scale, so
-    /// numbers stay readable and evenly spaced on small and large walls.
+    /// Left and bottom rulers, counted from the bottom-left corner.
     pub fn rulers(&self) -> String {
+        self.rulers_from(&[(0.0, self.wall_w)], false, false)
+    }
+
+    /// Left and bottom rulers that count the way the wall is measured: the
+    /// bottom one starts at 0 at the measuring end of each wall in `spans`
+    /// (left or right end, x in inches) and counts away from it; the side one
+    /// counts up from the floor, or down from the ceiling with `from_top`.
+    /// Tick and label spacing adapt to the scale, so numbers stay readable.
+    pub fn rulers_from(&self, spans: &[(f64, f64)], from_right: bool, from_top: bool) -> String {
         let mut o = String::new();
         let unit_in = if self.cm { 1.0 / CM } else { 1.0 };
         let px_per_unit = self.s() * unit_in;
@@ -119,47 +127,74 @@ impl Plot {
             self.bh - 1.0
         );
         let is = |v: f64, step: f64| ((v / step).round() * step - v).abs() < 1e-6;
+        let tick = |u: f64| -> Option<f64> {
+            let (maj, md) = (is(u, major), is(u, mid));
+            if maj {
+                Some(16.0)
+            } else if md {
+                Some(10.0)
+            } else if show_minor {
+                Some(5.0)
+            } else {
+                None
+            }
+        };
+        // height of a reading u (in units) on the side ruler
+        let side_y = |u: f64| if from_top { self.y(self.wall_h - u * unit_in) } else { self.y(u * unit_in) };
         o.push_str("<g stroke=\"#1b1b1b\" stroke-width=\"1.2\">");
         let wall_units_h = self.wall_h / unit_in;
         let mut k = 1.0;
         while k * minor < wall_units_h - 1e-6 {
             let u = k * minor;
-            let (maj, md) = (is(u, major), is(u, mid));
-            if maj || md || show_minor {
-                let len = if maj { 16.0 } else if md { 10.0 } else { 5.0 };
-                let y = self.y(u * unit_in);
+            if let Some(len) = tick(u) {
+                let y = side_y(u);
                 let _ = write!(o, "<line x1=\"{:.1}\" y1=\"{y:.1}\" x2=\"{:.1}\" y2=\"{y:.1}\"/>", self.lx - len, self.lx);
             }
             k += 1.0;
         }
-        let wall_units_w = self.wall_w / unit_in;
-        let mut k = 1.0;
-        while k * minor < wall_units_w - 1e-6 {
-            let u = k * minor;
-            let (maj, md) = (is(u, major), is(u, mid));
-            if maj || md || show_minor {
-                let len = if maj { 16.0 } else if md { 10.0 } else { 5.0 };
-                let x = self.x(u * unit_in);
-                let _ = write!(o, "<line x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{:.1}\"/>", self.ph, self.ph + len);
+        // bottom ruler: every wall counted from its own measuring end
+        let at = |span: (f64, f64), d: f64| if from_right { span.1 - d } else { span.0 + d };
+        for &span in spans {
+            let units = (span.1 - span.0) / unit_in;
+            let mut k = 1.0;
+            while k * minor < units - 1e-6 {
+                let u = k * minor;
+                if let Some(len) = tick(u) {
+                    let x = self.x(at(span, u * unit_in));
+                    let _ = write!(o, "<line x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{:.1}\"/>", self.ph, self.ph + len);
+                }
+                k += 1.0;
             }
-            k += 1.0;
+        }
+        // a corner between two walls: a full-depth line across the ruler
+        for w in spans.windows(2) {
+            let x = self.x(w[0].1);
+            let _ = write!(o, "<line x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{:.1}\" stroke-width=\"2\"/>", self.ph, self.ph + self.bh - 1.0);
         }
         o.push_str("</g><g class=\"rl\" fill=\"#1b1b1b\">");
         let mut u = major;
         while u <= wall_units_h + 1e-6 {
-            let y = self.y(u * unit_in);
-            if y > 9.0 {
-                let _ = write!(o, "<text x=\"2.5\" y=\"{:.1}\">{}</text>", y - 3.0, u as i64);
+            let y = side_y(u);
+            let ty = if from_top { y + 11.0 } else { y - 3.0 };
+            if ty > 9.0 && ty < self.ph - 2.0 {
+                let _ = write!(o, "<text x=\"2.5\" y=\"{ty:.1}\">{}</text>", u as i64);
             }
             u += major;
         }
-        let mut u = major;
-        while u <= wall_units_w + 1e-6 {
-            let x = self.x(u * unit_in);
-            if x + 3.0 < self.tw() - 14.0 {
-                let _ = write!(o, "<text x=\"{:.1}\" y=\"{:.1}\">{}</text>", x + 3.0, self.ph + self.bh - 6.0, u as i64);
+        for &span in spans {
+            let units = (span.1 - span.0) / unit_in;
+            let (lo, hi) = (self.x(span.0), self.x(span.1));
+            let mut u = major;
+            while u <= units + 1e-6 {
+                let x = self.x(at(span, u * unit_in));
+                // the number sits on the side of its tick away from the measuring end
+                let (tx, anchor) = if from_right { (x - 3.0, " text-anchor=\"end\"") } else { (x + 3.0, "") };
+                let room = if from_right { tx - lo > 14.0 } else { hi - tx > 14.0 };
+                if room {
+                    let _ = write!(o, "<text x=\"{tx:.1}\" y=\"{:.1}\"{anchor}>{}</text>", self.ph + self.bh - 6.0, u as i64);
+                }
+                u += major;
             }
-            u += major;
         }
         o.push_str("</g>");
         o

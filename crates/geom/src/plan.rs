@@ -60,6 +60,21 @@ pub struct Zone {
     pub clear: f64,
 }
 
+/// A fill area being moved (by its tab) or resized (by one of its handles).
+#[derive(Clone)]
+struct AreaDrag {
+    id: u32,
+    /// grab offset from the area's corner (moving)
+    ox: f64,
+    oy: f64,
+    /// which edges the handle moves: "n", "s", "e", "w" or a corner such as "ne";
+    /// empty when the whole area moves
+    handle: String,
+    /// the areas as they were when the drag started (neighbours follow from these)
+    start: Vec<Area>,
+    snapshot: String,
+}
+
 /// A part of the wall with its own frames and its own Auto fit. On a staircase
 /// the areas are usually segments of the flight, numbered from where the plan
 /// starts (bottom or top).
@@ -77,15 +92,30 @@ pub struct Area {
     pub style: String,
     /// fixed gap in inches, or None for the suggested gap
     pub gap: Option<f64>,
+    /// at the edges: true lets frames reach `edge` beyond the area (into a
+    /// neighbouring segment), false keeps them `edge` inside it
+    pub overlap: bool,
+    /// overlap or keep distance at the edges, in inches (0: exactly the area)
+    pub edge: f64,
 }
 
 impl Area {
+    pub fn new(id: u32, name: String, r: (f64, f64, f64, f64)) -> Area {
+        Area { id, name, x: r.0, y: r.1, w: r.2, h: r.3, locked: false, style: "best".into(), gap: None, overlap: false, edge: 0.0 }
+    }
     pub fn r(&self) -> (f64, f64, f64, f64) {
         (self.x, self.y, self.w, self.h)
     }
-    /// Whether a frame lies wholly inside the area.
+    /// Where Auto fit may put this area's frames: the area widened by the
+    /// overlap, or narrowed by the keep distance (never below 1 in across).
+    pub fn fit_box(&self) -> (f64, f64, f64, f64) {
+        let d = if self.overlap { self.edge } else { -self.edge.min((self.w - 1.0).max(0.0) / 2.0).min((self.h - 1.0).max(0.0) / 2.0) };
+        (self.x - d, self.y - d, self.w + 2.0 * d, self.h + 2.0 * d)
+    }
+    /// Whether a frame lies wholly where Auto fit may put the area's frames.
     pub fn holds(&self, f: &Frame) -> bool {
-        f.x >= self.x - 0.05 && f.y >= self.y - 0.05 && f.x + f.w <= self.x + self.w + 0.05 && f.y + f.h <= self.y + self.h + 0.05
+        let (x, y, w, h) = self.fit_box();
+        f.x >= x - 0.05 && f.y >= y - 0.05 && f.x + f.w <= x + w + 0.05 && f.y + f.h <= y + h + 0.05
     }
 }
 
@@ -141,6 +171,8 @@ pub struct Plan {
     pub photo_rect: Option<(f64, f64, f64, f64)>,
     /// alignment hints shown while a frame is dragged (not saved)
     pub hints: Vec<Hint>,
+    /// the measuring tool's line on the wall, (x0, y0, x1, y1) in inches (not saved)
+    pub measure: Option<(f64, f64, f64, f64)>,
     next_id: u32,
 }
 
@@ -218,8 +250,8 @@ struct Session {
     zdrag: Option<(usize, f64, f64, String)>,
     /// a guide line being dragged: (index, undo snapshot)
     ldrag: Option<(usize, String)>,
-    /// a fill area being dragged by its tab: (area id, grab offset x, y, undo snapshot)
-    adrag: Option<(u32, f64, f64, String)>,
+    /// a fill area being dragged by its tab, or resized by a handle
+    adrag: Option<AreaDrag>,
     moved: bool,
     /// which auto-fit arrangement comes next, and the plan it produced
     af_next: usize,
@@ -307,6 +339,7 @@ impl Plan {
             name: String::new(),
             photo_rect: None,
             hints: vec![],
+            measure: None,
             next_id: 1,
         }
     }
@@ -584,8 +617,43 @@ impl Plan {
         }
         v
     }
+    /// How far across a point is, as it is measured on the real wall: from the
+    /// left or right end of the wall it is on. On a staircase that turns, each
+    /// unfolded wall segment is measured from its own end, never around a corner.
     pub fn across(&self, x: f64) -> f64 {
-        if self.from_right { self.ww - x } else { x }
+        let (l, r) = self.wall_span(x);
+        if self.from_right { r - x } else { x - l }
+    }
+    /// The left and right ends (plan x) of the wall segment that x is on.
+    pub fn wall_span(&self, x: f64) -> (f64, f64) {
+        let mut cuts: Vec<f64> = self.corners_x();
+        cuts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let mut l = 0.0;
+        for c in cuts {
+            if x < c {
+                return (l, c);
+            }
+            l = c;
+        }
+        (l, self.ww)
+    }
+    /// How many walls the plan shows side by side (1 unless a staircase turns).
+    pub fn wall_count(&self) -> usize {
+        self.corners_x().len() + 1
+    }
+    /// Which wall (1 = where the stair starts) a point is on.
+    pub fn wall_no(&self, x: f64) -> usize {
+        let u = self.to_u(x);
+        1 + self.corners_u().iter().filter(|c| u >= **c).count()
+    }
+    /// "the left end of its wall" style phrase for the measuring corner.
+    pub fn across_from(&self) -> &'static str {
+        match (self.wall_count() > 1, self.from_right) {
+            (false, false) => "across from the left edge of the wall",
+            (false, true) => "across from the right edge of the wall",
+            (true, false) => "across from the left end of the wall it hangs on",
+            (true, true) => "across from the right end of the wall it hangs on",
+        }
     }
     pub fn up(&self, y: f64) -> f64 {
         if self.from_ceiling { self.wh - y } else { y }
@@ -605,14 +673,19 @@ impl Plan {
                 let i = f.inset.clamp(0.0, f.w / 2.0);
                 vec![(f.x + i, y, "left hook"), (f.x + f.w - i, y, "right hook")]
             }
-            _ => vec![(if self.from_right { f.x + f.w } else { f.x }, top, "frame corner, no hook yet")],
+            _ => vec![(if self.from_right { f.x + f.w } else { f.x }, top, if self.from_right { "top-right corner, no hook yet" } else { "top-left corner, no hook yet" })],
         }
     }
     pub fn corner_name(&self) -> &'static str {
         if self.from_right { "top-right corner" } else { "top-left corner" }
     }
     pub fn across_word(&self) -> &'static str {
-        if self.from_right { "Across from right edge" } else { "Across from left edge" }
+        match (self.wall_count() > 1, self.from_right) {
+            (false, false) => "Across from left edge",
+            (false, true) => "Across from right edge",
+            (true, false) => "Across from left end of its wall",
+            (true, true) => "Across from right end of its wall",
+        }
     }
     pub fn up_word(&self) -> &'static str {
         if self.from_ceiling { "Down from ceiling" } else { "Up from floor" }
@@ -682,7 +755,7 @@ impl Plan {
             }
             let _ = write!(
                 o,
-                "{{\"id\":{},\"name\":{},\"width_mm\":{},\"height_mm\":{},\"left_mm\":{},\"bottom_mm\":{},\"locked\":{},\"style\":{}{}}}",
+                "{{\"id\":{},\"name\":{},\"width_mm\":{},\"height_mm\":{},\"left_mm\":{},\"bottom_mm\":{},\"locked\":{},\"style\":{}{}{}}}",
                 a.id,
                 quote(&a.name),
                 dec2(a.w * 25.4),
@@ -691,7 +764,8 @@ impl Plan {
                 dec2(a.y * 25.4),
                 a.locked,
                 quote(&a.style),
-                a.gap.map(|g| format!(",\"gap_mm\":{}", dec2(g * 25.4))).unwrap_or_default()
+                a.gap.map(|g| format!(",\"gap_mm\":{}", dec2(g * 25.4))).unwrap_or_default(),
+                if a.edge > 0.0 { format!(",\"edges\":{},\"edge_mm\":{}", quote(if a.overlap { "overlap" } else { "keep" }), dec2(a.edge * 25.4)) } else { String::new() }
             );
         }
         o.push_str("],\"lines\":[");
@@ -837,6 +911,8 @@ impl Plan {
                     locked: a.boolean("locked").unwrap_or(false),
                     style: a.str("style").unwrap_or("best").to_string(),
                     gap: mm(a.num("gap_mm")),
+                    overlap: a.str("edges") == Some("overlap"),
+                    edge: mm(a.num("edge_mm")).unwrap_or(0.0).max(0.0),
                 });
             }
         }
@@ -918,6 +994,7 @@ fn render(sess: &Session, out: &mut Out, with_sel: bool) {
     out.html("lp-tpls", &p.tpls_html());
     out.html("lp-zones", &p.zones_html());
     out.html("lp-areas", &p.areas_html());
+    out.html("lp-areafit", &p.areas_fit_html());
     out.html("lp-lines", &p.lines_html());
     out.html("lp-stairinfo", &p.stair_info_html());
     out.html("lp-frames", &p.frames_html());
@@ -937,7 +1014,7 @@ fn render(sess: &Session, out: &mut Out, with_sel: bool) {
         "lp-markssub",
         &format!(
             "{}, {}",
-            if p.from_right { "across from the right edge" } else { "across from the left edge" },
+            p.across_from(),
             if p.from_ceiling { "down from the ceiling" } else { "up from the floor" }
         ),
     );
@@ -1124,6 +1201,49 @@ fn write_wall_values(p: &Plan, out: &mut Out) {
 
 fn pointer_inches(p: &Plan, prm: &Params) -> (f64, f64) {
     svg_inches(p, prm.f("x", 0.0), prm.f("y", 0.0))
+}
+
+/// A measuring point, pulled onto the nearest feature within `thr` inches: a
+/// frame corner, edge middle or nail first, else each axis onto the nearest
+/// edge of a frame, zone, area, guide line or the wall.
+fn measure_snap(p: &Plan, x: f64, y: f64, thr: f64) -> (f64, f64) {
+    let mut pts: Vec<(f64, f64)> = vec![(0.0, 0.0), (p.ww, 0.0), (0.0, p.wh), (p.ww, p.wh)];
+    let mut xs: Vec<f64> = vec![0.0, p.ww];
+    let mut ys: Vec<f64> = vec![0.0, p.wh];
+    for f in &p.frames {
+        let (l, b, r, t) = (f.x, f.y, f.x + f.w, f.y + f.h);
+        let (cx, cy) = ((l + r) / 2.0, (b + t) / 2.0);
+        pts.extend([(l, b), (r, b), (l, t), (r, t), (cx, b), (cx, t), (l, cy), (r, cy)]);
+        if f.hooks > 0 {
+            pts.extend(p.marks(f).iter().map(|m| (m.0, m.1)));
+        }
+        xs.extend([l, r, cx]);
+        ys.extend([b, t, cy]);
+    }
+    for z in &p.zones {
+        pts.extend([(z.x, z.y), (z.x + z.w, z.y), (z.x, z.y + z.h), (z.x + z.w, z.y + z.h)]);
+        xs.extend([z.x, z.x + z.w]);
+        ys.extend([z.y, z.y + z.h]);
+    }
+    for a in &p.areas {
+        xs.extend([a.x, a.x + a.w]);
+        ys.extend([a.y, a.y + a.h]);
+    }
+    for l in &p.lines {
+        match l.kind.as_str() {
+            "v" => xs.push(l.v),
+            "h" => ys.push(l.v),
+            _ => {}
+        }
+    }
+    let near = pts.iter().map(|q| ((q.0 - x).hypot(q.1 - y), *q)).min_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    if let Some((d, q)) = near {
+        if d <= thr {
+            return q;
+        }
+    }
+    let pull = |v: f64, list: &[f64]| list.iter().copied().filter(|c| (c - v).abs() <= thr).min_by(|a, b| (a - v).abs().partial_cmp(&(b - v).abs()).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(v);
+    (pull(x, &xs).clamp(0.0, p.ww), pull(y, &ys).clamp(0.0, p.wh))
 }
 
 fn svg_inches(p: &Plan, x: f64, y: f64) -> (f64, f64) {
@@ -1339,11 +1459,12 @@ pub fn run(prm: &Params, out: &mut Out) {
             "adown" => {
                 if let Some(id) = arg.parse::<u32>().ok() {
                     if let Some(a) = sess.plan.areas.iter().find(|a| a.id == id) {
+                        let handle: String = prm.s("h").chars().filter(|c| matches!(c, 'n' | 's' | 'e' | 'w')).take(2).collect();
                         if a.locked {
-                            sess.msg = format!("{} is locked. Unlock it to move it.", a.name);
+                            sess.msg = format!("{} is locked. Unlock it to {} it.", a.name, if handle.is_empty() { "move" } else { "resize" });
                         } else {
                             let (px, py) = pointer_inches(&sess.plan, prm);
-                            sess.adrag = Some((id, px - a.x, py - a.y, snapshot.clone()));
+                            sess.adrag = Some(AreaDrag { id, ox: px - a.x, oy: py - a.y, handle, start: sess.plan.areas.clone(), snapshot: snapshot.clone() });
                             sess.moved = false;
                         }
                     }
@@ -1351,32 +1472,49 @@ pub fn run(prm: &Params, out: &mut Out) {
                 redraw = sess.adrag.is_none();
             }
             "move" if sess.adrag.is_some() => {
-                // the area moves with its frames
-                let (id, ox, oy, _) = sess.adrag.clone().unwrap();
+                let d = sess.adrag.clone().unwrap();
                 let (px, py) = pointer_inches(&sess.plan, prm);
                 let (ww, wh) = (sess.plan.ww, sess.plan.wh);
-                let nx = sess.plan.snapv(px - ox);
-                let ny = sess.plan.snapv(py - oy);
-                if let Some(a) = sess.plan.areas.iter_mut().find(|a| a.id == id) {
-                    let (x, y) = (nx.clamp(0.0, (ww - a.w).max(0.0)), ny.clamp(0.0, (wh - a.h).max(0.0)));
-                    let (dx, dy) = (x - a.x, y - a.y);
-                    a.x = x;
-                    a.y = y;
-                    for f in sess.plan.frames.iter_mut().filter(|f| f.area == id && !f.locked) {
-                        f.x += dx;
-                        f.y += dy;
+                if d.handle.is_empty() {
+                    // the area moves with its frames
+                    let nx = sess.plan.snapv(px - d.ox);
+                    let ny = sess.plan.snapv(py - d.oy);
+                    if let Some(a) = sess.plan.areas.iter_mut().find(|a| a.id == d.id) {
+                        let (x, y) = (nx.clamp(0.0, (ww - a.w).max(0.0)), ny.clamp(0.0, (wh - a.h).max(0.0)));
+                        let (dx, dy) = (x - a.x, y - a.y);
+                        a.x = x;
+                        a.y = y;
+                        for f in sess.plan.frames.iter_mut().filter(|f| f.area == d.id && !f.locked) {
+                            f.x += dx;
+                            f.y += dy;
+                        }
+                        sess.moved = true;
                     }
+                } else {
+                    // a handle moves one or two edges; the frames stay where they are.
+                    // A neighbour whose edge touched the dragged edge follows it (Alt: only this area)
+                    let (px, py) = (sess.plan.snapv(px).clamp(0.0, ww), sess.plan.snapv(py).clamp(0.0, wh));
+                    resize_area(&mut sess.plan.areas, &d.start, d.id, &d.handle, px, py, prm.s("alt") != "1");
                     sess.moved = true;
                 }
             }
             "up" if sess.adrag.is_some() => {
-                let sn = sess.adrag.take().map(|a| a.3);
+                let d = sess.adrag.take().unwrap();
                 if sess.moved {
-                    if let Some(sn) = sn {
-                        sess.undo.push(sn);
-                        sess.redo.clear();
-                    }
-                    sess.msg = "Area moved with its frames.".into();
+                    sess.undo.push(d.snapshot);
+                    sess.redo.clear();
+                    let name = sess.plan.areas.iter().find(|a| a.id == d.id).map(|a| a.name.clone()).unwrap_or_default();
+                    sess.msg = if d.handle.is_empty() {
+                        format!("{name} moved with its frames.")
+                    } else {
+                        let outside = sess.plan.frames.iter().filter(|f| f.area == d.id && sess.plan.areas.iter().any(|a| a.id == d.id && !a.holds(f))).count();
+                        if outside > 0 {
+                            format!("{name} resized. {outside} of its frames are outside it now: press Fit to arrange them again.")
+                        } else {
+                            format!("{name} resized. Press Fit to fill it again.")
+                        }
+                    };
+                    with_sel = true;
                 }
             }
             "zdown" => {
@@ -1388,6 +1526,38 @@ pub fn run(prm: &Params, out: &mut Out) {
                     }
                 }
                 redraw = false;
+            }
+            "mdown" | "mmove" | "mup" => {
+                let (px, py) = pointer_inches(&sess.plan, prm);
+                let thr = 9.0 / Plot::new(sess.plan.ww, sess.plan.wh, sess.plan.view_w, sess.plan.view_h, cm, true).s();
+                let (x, y) = measure_snap(&sess.plan, px, py, thr);
+                match (cmd, sess.plan.measure) {
+                    ("mdown", _) | (_, None) => sess.plan.measure = Some((x, y, x, y)),
+                    (_, Some((x0, y0, _, _))) => {
+                        // Shift keeps the line level or plumb
+                        let (x, y) = if prm.s("shift") == "1" {
+                            if (x - x0).abs() >= (y - y0).abs() { (x, y0) } else { (x0, y) }
+                        } else {
+                            (x, y)
+                        };
+                        sess.plan.measure = Some((x0, y0, x, y));
+                    }
+                }
+                sess.msg = match sess.plan.measure {
+                    Some((x0, y0, x1, y1)) if (x1 - x0).hypot(y1 - y0) > 0.02 => {
+                        let (dx, dy) = ((x1 - x0).abs(), (y1 - y0).abs());
+                        let mut m = format!("Measured {}", crate::fmt::len_text(dx.hypot(dy), cm));
+                        if dx > 0.02 && dy > 0.02 {
+                            let _ = write!(m, ": {} across, {} {}", crate::fmt::len_text(dx, cm), crate::fmt::len_text(dy, cm), if y1 >= y0 { "up" } else { "down" });
+                        }
+                        m.push_str(". Ends snap to frames, zones and edges; Shift keeps it level or plumb; Esc ends measuring.");
+                        m
+                    }
+                    _ => "Measuring: drag from one point to another on the wall.".into(),
+                };
+            }
+            "mclear" => {
+                sess.plan.measure = None;
             }
             "ldown" => {
                 if let Ok(i) = arg.parse::<usize>() {
@@ -1684,6 +1854,7 @@ pub fn run(prm: &Params, out: &mut Out) {
                 }
             }
             "stair" => {
+                let corner_before = sess.plan.stair_from_right();
                 let rise = to_in(prm.f("rise", 0.0), cm);
                 let run = to_in(prm.f("run", 0.0), cm);
                 if rise > 0.0 && run > 0.0 {
@@ -1728,6 +1899,16 @@ pub fn run(prm: &Params, out: &mut Out) {
                         out.value("lp-ww", &input_val(total, cm));
                     }
                     out.html("sc-walls", &sess.plan.walls_html());
+                    // a stair that turns left (or climbs right to left) is measured
+                    // from its bottom-right corner, one that turns right from the left
+                    let corner = sess.plan.stair_from_right();
+                    if corner != corner_before {
+                        if let Some(right) = corner {
+                            sess.plan.from_right = right;
+                            out.action("toggle", &format!("from:{}", if right { "right" } else { "left" }));
+                            sess.msg = format!("Marks are now measured from the bottom-{} corner, where this stair is easiest to measure from.", if right { "right" } else { "left" });
+                        }
+                    }
                     record = true;
                 }
             }
@@ -2170,36 +2351,61 @@ pub fn run(prm: &Params, out: &mut Out) {
                 };
             }
             "areafit" | "areafitall" => {
-                let ids: Vec<u32> = if cmd == "areafit" {
-                    arg.parse::<u32>().ok().into_iter().collect()
-                } else {
+                let all = cmd == "areafitall";
+                let ids: Vec<u32> = if all {
                     sess.plan.areas.iter().filter(|a| !a.locked).map(|a| a.id).collect()
+                } else {
+                    arg.parse::<u32>().ok().into_iter().collect()
                 };
                 let sig = format!("{}|{}", snapshot, arg);
-                let variant = if cmd == "areafit" && !sess.af_sig.is_empty() && sess.af_sig == sig { sess.af_next } else { 0 };
+                let variant = if !all && !sess.af_sig.is_empty() && sess.af_sig == sig { sess.af_next } else { 0 };
                 let mut msgs = vec![];
                 let mut count = 0;
+                let mut fitted: Vec<u32> = vec![];
+                let mut unplaced: Vec<u32> = vec![];
                 for id in ids {
                     let Some(a) = sess.plan.areas.iter().find(|a| a.id == id).cloned() else { continue };
                     if a.locked {
                         msgs.push(format!("{} is locked. Unlock it to fit it again.", a.name));
                         continue;
                     }
-                    let members: Vec<u32> = sess.plan.frames.iter().filter(|f| f.area == id).map(|f| f.id).collect();
-                    if members.is_empty() {
+                    if !sess.plan.frames.iter().any(|f| f.area == id) {
                         msgs.push(format!("{} has no frames yet: select frames and press Assign.", a.name));
                         continue;
                     }
-                    let opts = crate::autofit::FitOptions { style: a.style.clone(), gap: a.gap, bounds: Some(a.r()), fill: true, ..Default::default() };
-                    let res = fit_frames(&mut sess.plan, &opts, &members, variant);
+                    let res = fit_area(&mut sess.plan, id, variant);
                     count = res.count;
-                    msgs.push(format!("{}: {}", a.name, res.message.trim_start_matches("Auto fit: ")));
+                    fitted.push(id);
+                    unplaced.extend(res.unplaced.iter().copied());
+                    if !all {
+                        msgs.push(format!("{}: {}", a.name, res.message.trim_start_matches("Auto fit: ")));
+                    }
                 }
-                if cmd == "areafit" {
+                if all {
+                    // frames an area had no room for go to another area that has room
+                    let moved = rebalance_areas(&mut sess.plan, &unplaced);
+                    unplaced.retain(|f| !moved.iter().any(|m| m.0 == *f));
+                    let parked = park_leftovers(&mut sess.plan, &unplaced);
+                    msgs.push(fit_all_summary(&sess.plan, &fitted, &moved, &unplaced, parked));
+                } else if let Some(&id) = fitted.first() {
+                    let left = unplaced;
+                    let parked = park_leftovers(&mut sess.plan, &left);
+                    if !left.is_empty() {
+                        let name = sess.plan.areas.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_default();
+                        msgs = vec![format!(
+                            "{name} is too small for its frames: {} {} not fit{}. Drag its edges to make it bigger, move {} to another area with its Fill area field, or press Fit all areas, which moves frames to areas that have room.",
+                            frame_list(&sess.plan, &left),
+                            if left.len() == 1 { "does" } else { "do" },
+                            parked_note(parked, left.len()),
+                            if left.len() == 1 { "it" } else { "them" }
+                        )];
+                    }
+                }
+                if all {
+                    sess.af_sig.clear();
+                } else {
                     sess.af_next = if count > 0 { (variant + 1) % count.max(1) } else { 0 };
                     sess.af_sig = format!("{}|{}", sess.plan.to_json(), arg);
-                } else {
-                    sess.af_sig.clear();
                 }
                 sess.msg = if msgs.is_empty() { "No unlocked area to fit. Add an area first.".into() } else { msgs.join(" ") };
                 record = true;
@@ -2222,7 +2428,7 @@ pub fn run(prm: &Params, out: &mut Out) {
                     let t = fs.iter().map(|f| f.y + f.h).fold(f64::MIN, f64::max) + pad;
                     (l.max(0.0), b.max(0.0), rr.min(ww) - l.max(0.0), t.min(wh) - b.max(0.0))
                 };
-                sess.plan.areas.push(Area { id, name: format!("Area {id}"), x: r.0, y: r.1, w: r.2, h: r.3, locked: false, style: "best".into(), gap: None });
+                sess.plan.areas.push(Area::new(id, format!("Area {id}"), r));
                 for f in sess.plan.frames.iter_mut().filter(|f| sel.contains(&f.id)) {
                     f.area = id;
                 }
@@ -2241,6 +2447,9 @@ pub fn run(prm: &Params, out: &mut Out) {
                 } else if let (Some((a, b)), true) = (sess.plan.flight_range(), sess.plan.stair.is_some()) {
                     let n = (prm.f("n", 2.0).round() as usize).clamp(1, 8);
                     let from_top = prm.s("start") == "top";
+                    // what the segments do at their edges: overlap a neighbour, or keep a distance
+                    let overlap = prm.s("edges") == "overlap";
+                    let edge = if prm.s("edge").trim().is_empty() { 0.0 } else { to_in(prm.f("edge", 0.0), cm).max(0.0) };
                     let (ua, ub) = {
                         let (u1, u2) = (sess.plan.to_u(a), sess.plan.to_u(b));
                         (u1.min(u2), u1.max(u2))
@@ -2259,7 +2468,10 @@ pub fn run(prm: &Params, out: &mut Out) {
                         let r = |v: f64| (v * 2.54 * 10.0).round() / 10.0 / 2.54;
                         let (x, w) = (r(x0.min(x1)), r((x1 - x0).abs()));
                         let id = k as u32 + 1;
-                        sess.plan.areas.push(Area { id, name: format!("Segment {id}"), x, y: 0.0, w, h: wh, locked: false, style: "best".into(), gap: None });
+                        let mut a = Area::new(id, format!("Segment {id}"), (x, 0.0, w, wh));
+                        a.overlap = overlap;
+                        a.edge = edge;
+                        sess.plan.areas.push(a);
                     }
                     let k = share_out(&mut sess.plan);
                     sess.msg = format!(
@@ -2330,6 +2542,8 @@ pub fn run(prm: &Params, out: &mut Out) {
                             "h" if v > 0.0 => a.h = v,
                             "style" => a.style = raw,
                             "gap" => a.gap = if raw.trim().is_empty() { None } else { Some(v.max(0.0)) },
+                            "edges" => a.overlap = raw == "overlap",
+                            "edge" => a.edge = if v.is_finite() { v.max(0.0) } else { 0.0 },
                             "label" => a.name = raw.chars().take(30).collect(),
                             _ => {}
                         }
@@ -2417,7 +2631,7 @@ pub fn run(prm: &Params, out: &mut Out) {
         if sess.plan.stair.is_some() && sess.plan.linear_on {
             let manual = matches!(cmd, "key" | "al_l" | "al_c" | "al_r" | "al_t" | "al_m" | "al_b" | "dist_h" | "dist_v" | "autofit" | "areafit" | "areafitall")
                 || (cmd == "field" && matches!(prm.s("name"), "x" | "y"))
-                || (cmd == "move" && sess.adrag.is_some());
+                || (cmd == "move" && sess.adrag.as_ref().is_some_and(|d| d.handle.is_empty()));
             if manual {
                 sess.plan.linear_on = false;
                 out.action("toggle", "mode:planner");
@@ -2452,8 +2666,23 @@ pub fn run(prm: &Params, out: &mut Out) {
 /// Run Auto fit on `movable` frames (the others stay put and are avoided),
 /// keeping groups together, and move the frames to the result.
 fn fit_frames(plan: &mut Plan, opts: &crate::autofit::FitOptions, movable: &[u32], variant: usize) -> crate::autofit::FitResult {
+    fit_frames_ignoring(plan, opts, movable, &[], variant)
+}
+
+/// Like `fit_frames`, but the frames in `ignore` stay where they are without
+/// being avoided (they move later, with their own area).
+fn fit_frames_ignoring(plan: &mut Plan, opts: &crate::autofit::FitOptions, movable: &[u32], ignore: &[u32], variant: usize) -> crate::autofit::FitResult {
     // grouped frames are fitted as one block that keeps its arrangement
     let (mut proxy, blocks) = plan.autofit_proxy();
+    proxy.frames.retain(|f| {
+        if movable.contains(&f.id) {
+            return true;
+        }
+        match blocks.iter().find(|b| b.0 == f.id) {
+            Some(b) => !b.3.iter().all(|m| ignore.contains(&m.0)),
+            None => !ignore.contains(&f.id),
+        }
+    });
     for f in proxy.frames.iter_mut() {
         let member = movable.contains(&f.id) || (f.id >= 1_000_000 && blocks.iter().any(|b| b.0 == f.id && b.3.iter().any(|m| movable.contains(&m.0))));
         if !member {
@@ -2478,6 +2707,14 @@ fn fit_frames(plan: &mut Plan, opts: &crate::autofit::FitOptions, movable: &[u32
         }
     }
     res.moves = expanded;
+    res.unplaced = res
+        .unplaced
+        .iter()
+        .flat_map(|id| match blocks.iter().find(|b| b.0 == *id) {
+            Some(b) => b.3.iter().map(|m| m.0).collect::<Vec<_>>(),
+            None => vec![*id],
+        })
+        .collect();
     for &(id, x, y, w, h) in &res.moves {
         if let Some(i) = plan.idx(id) {
             let f = &mut plan.frames[i];
@@ -2499,12 +2736,297 @@ fn fit_frames(plan: &mut Plan, opts: &crate::autofit::FitOptions, movable: &[u32
     res
 }
 
+/// Smallest side of a fill area, in inches (about 10 cm).
+const AREA_MIN: f64 = 4.0;
+
+/// Resize area `id` by dragging the edges named in `handle` ("n", "se", ...)
+/// to the pointer `(px, py)`. `start` holds the areas as they were when the
+/// drag began. With `follow`, an unlocked neighbour whose opposite edge
+/// touched the dragged edge (as split segments do) keeps touching it.
+fn resize_area(areas: &mut [Area], start: &[Area], id: u32, handle: &str, px: f64, py: f64, follow: bool) {
+    let Some(a0) = start.iter().find(|a| a.id == id) else { return };
+    let touch = |u: f64, v: f64| (u - v).abs() < 0.05;
+    // how far each dragged edge may go: keep this area and every following neighbour at least AREA_MIN
+    let neighbours = |edge: char| -> Vec<&Area> {
+        if !follow {
+            return vec![];
+        }
+        start
+            .iter()
+            .filter(|b| b.id != id && !b.locked)
+            .filter(|b| {
+                let across = b.y < a0.y + a0.h && a0.y < b.y + b.h;
+                let along = b.x < a0.x + a0.w && a0.x < b.x + b.w;
+                match edge {
+                    'e' => across && touch(b.x, a0.x + a0.w),
+                    'w' => across && touch(b.x + b.w, a0.x),
+                    'n' => along && touch(b.y, a0.y + a0.h),
+                    _ => along && touch(b.y + b.h, a0.y),
+                }
+            })
+            .collect()
+    };
+    let (mut l, mut r, mut b, mut t) = (a0.x, a0.x + a0.w, a0.y, a0.y + a0.h);
+    let mut moves: Vec<(u32, char, f64)> = vec![];
+    for edge in handle.chars() {
+        let ns = neighbours(edge);
+        match edge {
+            'e' => {
+                let max = ns.iter().map(|n| n.x + n.w - AREA_MIN).fold(f64::MAX, f64::min);
+                r = px.clamp(l + AREA_MIN, max.max(l + AREA_MIN));
+                moves.extend(ns.iter().map(|n| (n.id, 'w', r)));
+            }
+            'w' => {
+                let min = ns.iter().map(|n| n.x + AREA_MIN).fold(f64::MIN, f64::max);
+                l = px.clamp(min.min(r - AREA_MIN), r - AREA_MIN);
+                moves.extend(ns.iter().map(|n| (n.id, 'e', l)));
+            }
+            'n' => {
+                let max = ns.iter().map(|n| n.y + n.h - AREA_MIN).fold(f64::MAX, f64::min);
+                t = py.clamp(b + AREA_MIN, max.max(b + AREA_MIN));
+                moves.extend(ns.iter().map(|n| (n.id, 's', t)));
+            }
+            's' => {
+                let min = ns.iter().map(|n| n.y + AREA_MIN).fold(f64::MIN, f64::max);
+                b = py.clamp(min.min(t - AREA_MIN), t - AREA_MIN);
+                moves.extend(ns.iter().map(|n| (n.id, 'n', b)));
+            }
+            _ => {}
+        }
+    }
+    // neighbours start from where they were, so letting go of Alt or going back undoes them
+    for a in areas.iter_mut() {
+        if let Some(s) = start.iter().find(|s| s.id == a.id) {
+            a.x = s.x;
+            a.y = s.y;
+            a.w = s.w;
+            a.h = s.h;
+        }
+        if a.id == id {
+            a.x = l;
+            a.y = b;
+            a.w = r - l;
+            a.h = t - b;
+        }
+    }
+    for (nid, edge, v) in moves {
+        if let Some(n) = areas.iter_mut().find(|a| a.id == nid) {
+            let (nl, nr, nb, nt) = (n.x, n.x + n.w, n.y, n.y + n.h);
+            match edge {
+                'w' => (n.x, n.w) = (v, nr - v),
+                'e' => n.w = v - nl,
+                's' => (n.y, n.h) = (v, nt - v),
+                _ => n.h = v - nb,
+            }
+        }
+    }
+}
+
+/// Fit one fill area: its frames go where its edge setting allows (into a
+/// neighbour by the overlap, or the keep distance inside), aimed at the area
+/// itself. Frames already in place in other areas are kept clear; frames still
+/// waiting for their own area's Fit do not block this one.
+fn fit_area(plan: &mut Plan, id: u32, variant: usize) -> crate::autofit::FitResult {
+    let Some(a) = plan.areas.iter().find(|a| a.id == id).cloned() else {
+        return crate::autofit::FitResult { moves: vec![], unplaced: vec![], message: String::new(), count: 0 };
+    };
+    let members: Vec<u32> = plan.frames.iter().filter(|f| f.area == id).map(|f| f.id).collect();
+    let opts = crate::autofit::FitOptions { style: a.style.clone(), gap: a.gap, bounds: Some(a.fit_box()), aim: Some(a.r()), fill: true, ..Default::default() };
+    let waiting: Vec<u32> = plan
+        .frames
+        .iter()
+        .filter(|f| f.area != 0 && f.area != id && !plan.held(f))
+        .filter(|f| plan.areas.iter().find(|o| o.id == f.area).is_some_and(|o| !o.holds(f)))
+        .map(|f| f.id)
+        .collect();
+    fit_frames_ignoring(plan, &opts, &members, &waiting, variant)
+}
+
+/// Park frames their area could not take, each near its own area: first in
+/// free wall space outside all fill areas, else in any free spot on the wall.
+/// Returns false when some frame found no free spot and still overlaps another.
+fn park_leftovers(plan: &mut Plan, ids: &[u32]) -> bool {
+    for &fid in ids {
+        let Some(i) = plan.idx(fid) else { continue };
+        let area = plan.frames[i].area;
+        let r = plan.areas.iter().find(|a| a.id == area).map(|a| a.r()).unwrap_or((0.0, 0.0, plan.ww, plan.wh));
+        park(plan, &[fid], r, true);
+        if clashes(plan, fid) {
+            park(plan, &[fid], r, false);
+        }
+    }
+    !ids.iter().any(|f| clashes(plan, *f))
+}
+
+/// Where the frames that did not fit went: set aside, or still overlapping.
+fn parked_note(parked: bool, n: usize) -> &'static str {
+    match (parked, n == 1) {
+        (true, true) => " and was set aside on free wall space",
+        (true, false) => " and were set aside on free wall space",
+        (false, true) => "; there is no free wall space to set it aside, so it still overlaps another frame",
+        (false, false) => "; there is no free wall space to set them all aside, so some still overlap other frames",
+    }
+}
+
+/// The frame overlaps another frame.
+fn clashes(plan: &Plan, id: u32) -> bool {
+    plan.idx(id).is_some_and(|i| plan.frames.iter().any(|g| g.id != id && frames_clash(&plan.frames[i], g)))
+}
+
+/// Move frames to the nearest free spot on the wall (outside every fill area
+/// when `outside_areas`), keeping a small gap to frames and zones. A frame with
+/// no such spot stays where it is.
+fn park(plan: &mut Plan, ids: &[u32], near: (f64, f64, f64, f64), outside_areas: bool) {
+    let gap = if plan.cm { 2.0 / 2.54 } else { 1.0 };
+    let step = 0.5;
+    let (cx, cy) = (near.0 + near.2 / 2.0, near.1 + near.3 / 2.0);
+    let hit = |a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)| a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3;
+    for &id in ids {
+        let Some(i) = plan.idx(id) else { continue };
+        let (w, h) = (plan.frames[i].w, plan.frames[i].h);
+        if !(w > 0.0 && h > 0.0) || w > plan.ww || h > plan.wh {
+            continue;
+        }
+        let mut best: Option<(f64, f64, f64)> = None;
+        let nx = ((plan.ww - w) / step).floor() as usize;
+        let ny = ((plan.wh - h) / step).floor() as usize;
+        for ky in 0..=ny {
+            for kx in 0..=nx {
+                let (x, y) = (kx as f64 * step, ky as f64 * step);
+                let d = (x + w / 2.0 - cx).powi(2) + (y + h / 2.0 - cy).powi(2);
+                if best.is_some_and(|b| b.0 <= d) {
+                    continue;
+                }
+                let r = (x, y, w, h);
+                let padded = (x - gap, y - gap, w + 2.0 * gap, h + 2.0 * gap);
+                if (outside_areas && plan.areas.iter().any(|a| hit(r, a.r())))
+                    || plan.zones.iter().any(|z| hit(padded, (z.x, z.y, z.w, z.h)))
+                    || plan.frames.iter().any(|g| g.id != id && hit(padded, (g.x, g.y, g.w, g.h)))
+                {
+                    continue;
+                }
+                let mut trial = plan.frames[i].clone();
+                trial.x = x;
+                trial.y = y;
+                if plan.stair.is_some() && plan.floor_problem(&trial).is_some() {
+                    continue;
+                }
+                best = Some((d, x, y));
+            }
+        }
+        if let Some((_, x, y)) = best {
+            plan.frames[i].x = x;
+            plan.frames[i].y = y;
+        }
+    }
+}
+
+/// Two frames overlap (touching edges do not count).
+fn frames_clash(a: &Frame, b: &Frame) -> bool {
+    a.x < b.x + b.w - 1e-6 && b.x < a.x + a.w - 1e-6 && a.y < b.y + b.h - 1e-6 && b.y < a.y + a.h - 1e-6
+}
+
+/// "frame 3", "frames 3 and 5", "frames 2, 4 and 7" (by their numbers on the plan).
+fn frame_list(plan: &Plan, ids: &[u32]) -> String {
+    let mut n: Vec<usize> = ids.iter().map(|id| plan.number(*id)).collect();
+    n.sort_unstable();
+    let t: Vec<String> = n.iter().map(|k| k.to_string()).collect();
+    match t.len() {
+        0 => String::new(),
+        1 => format!("frame {}", t[0]),
+        _ => format!("frames {} and {}", t[..t.len() - 1].join(", "), t[t.len() - 1]),
+    }
+}
+
+/// After Fit all: offer every frame an area had no room for (`unplaced`) to the other
+/// unlocked areas, the roomiest first, and keep the move only when that area
+/// still takes all of its frames. Returns (frame, from area, to area).
+fn rebalance_areas(plan: &mut Plan, unplaced: &[u32]) -> Vec<(u32, u32, u32)> {
+    let mut moved = vec![];
+    let open: Vec<u32> = plan.areas.iter().filter(|a| !a.locked).map(|a| a.id).collect();
+    let mut left: Vec<u32> = unplaced.to_vec();
+    // the biggest frames are the hardest to place: they choose first
+    left.sort_by(|a, b| {
+        let s = |id: &u32| plan.idx(*id).map(|i| plan.frames[i].w * plan.frames[i].h).unwrap_or(0.0);
+        s(b).partial_cmp(&s(a)).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    for fid in left {
+        let Some(i) = plan.idx(fid) else { continue };
+        let from = plan.frames[i].area;
+        // free space left in each other area: usable box minus its frames
+        let mut cands: Vec<(u32, f64)> = open
+            .iter()
+            .filter(|id| **id != from)
+            .filter_map(|id| {
+                let a = plan.areas.iter().find(|a| a.id == *id)?;
+                let b = a.fit_box();
+                let used: f64 = plan.frames.iter().filter(|f| f.area == *id).map(|f| f.w * f.h).sum();
+                Some((*id, b.2 * b.3 - used))
+            })
+            .collect();
+        cands.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        for (to, _) in cands {
+            let mut trial = plan.clone();
+            if let Some(j) = trial.idx(fid) {
+                trial.frames[j].area = to;
+            }
+            if fit_area(&mut trial, to, 0).unplaced.is_empty() {
+                *plan = trial;
+                moved.push((fid, from, to));
+                break;
+            }
+        }
+    }
+    moved
+}
+
+/// What Fit all did, in a sentence or three.
+fn fit_all_summary(plan: &Plan, fitted: &[u32], moved: &[(u32, u32, u32)], stuck: &[u32], parked: bool) -> String {
+    let name = |id: u32| plan.areas.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_default();
+    if fitted.is_empty() {
+        return "No unlocked area with frames to fit.".into();
+    }
+    let mut o = format!(
+        "Fitted {}.",
+        fitted
+            .iter()
+            .map(|id| {
+                let n = plan.frames.iter().filter(|f| f.area == *id && !stuck.contains(&f.id)).count();
+                format!("{} ({} {})", name(*id), n, if n == 1 { "frame" } else { "frames" })
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    for (f, from, to) in moved {
+        let _ = write!(o, " {} did not fit in {}: moved to {}, which had room.", frame_list(plan, &[*f]).replacen('f', "F", 1), name(*from), name(*to));
+    }
+    if !stuck.is_empty() {
+        let _ = write!(
+            o,
+            " {} {} not fit in any area{}. Make an area bigger by dragging its edges, add an area, or use smaller frames.",
+            frame_list(plan, stuck).replacen('f', "F", 1),
+            if stuck.len() == 1 { "does" } else { "do" },
+            parked_note(parked, stuck.len())
+        );
+    }
+    o
+}
+
 /// Share the frames that are in no locked area out over the unlocked areas, in
 /// list order, each area taking a share of the frame widths in proportion to
 /// its own width. Areas are filled in their numbered order (on a staircase,
 /// from the end the plan starts at). Returns how many frames were shared out.
 fn share_out(plan: &mut Plan) -> usize {
-    let open: Vec<(u32, f64)> = plan.areas.iter().filter(|a| !a.locked).map(|a| (a.id, a.w)).collect();
+    // each area's usable space (after its keep distance or overlap)
+    let open: Vec<(u32, f64)> = plan
+        .areas
+        .iter()
+        .filter(|a| !a.locked)
+        .map(|a| {
+            let b = a.fit_box();
+            (a.id, b.2 * b.3)
+        })
+        .collect();
     if open.is_empty() {
         return 0;
     }
@@ -2512,25 +3034,27 @@ fn share_out(plan: &mut Plan) -> usize {
     for f in plan.frames.iter_mut().filter(|f| ids.contains(&f.id)) {
         f.area = 0;
     }
-    let total_w: f64 = open.iter().map(|a| a.1).sum::<f64>().max(1.0);
-    let frame_w: f64 = ids.iter().filter_map(|id| plan.idx(*id)).map(|i| plan.frames[i].w).sum();
+    // frames are measured by the wall they cover, so a tall area takes more than a short one of the same width
+    let size = |plan: &Plan, id: u32| plan.idx(id).map(|i| plan.frames[i].w * plan.frames[i].h).unwrap_or(0.0);
+    let total_space: f64 = open.iter().map(|a| a.1).sum::<f64>().max(1.0);
+    let frame_space: f64 = ids.iter().map(|id| size(plan, *id)).sum();
     let mut k = 0;
     let mut acc = 0.0;
     let mut bound = 0.0;
-    for (ai, (aid, aw)) in open.iter().enumerate() {
-        bound += aw / total_w * frame_w;
+    for (ai, (aid, space)) in open.iter().enumerate() {
+        bound += space / total_space * frame_space;
         let last = ai + 1 == open.len();
         let left = open.len() - ai - 1;
         while k < ids.len() {
             let i = plan.idx(ids[k]).unwrap();
-            let w = plan.frames[i].w;
+            let s = size(plan, ids[k]);
             // move on once this area has its share, but leave every later area at least one frame
             let frames_left = ids.len() - k;
-            if !last && (acc + w / 2.0 > bound || frames_left <= left) && plan.frames.iter().any(|f| f.area == *aid && ids.contains(&f.id)) {
+            if !last && (acc + s / 2.0 > bound || frames_left <= left) && plan.frames.iter().any(|f| f.area == *aid && ids.contains(&f.id)) {
                 break;
             }
             plan.frames[i].area = *aid;
-            acc += w;
+            acc += s;
             k += 1;
         }
     }

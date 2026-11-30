@@ -27,7 +27,7 @@ Defined in [`crates/geom/src/lib.rs`](../crates/geom/src/lib.rs).
 handle(tool, input) -> updates
 ```
 
-- `tool` is `plan`, `stair`, `hang` or `tpl`.
+- `tool` is `plan` (the layout planner and the staircase) or `tpl` (templates).
 - `input` is `key=value` lines. Numbers accept `,` or `.` as the decimal mark. A missing or bad value uses the default.
 - The reply is a list of updates. They are separated by `\x1e` (record separator), and each one is `target\x1fpayload` (`\x1f` is the unit separator):
 
@@ -45,10 +45,9 @@ handle(tool, input) -> updates
 | --- | --- |
 | `plan.rs` | The layout planner model: wall, frames, hardware, keep-clear zones, commands, project files |
 | `planview.rs` | The planner's canvas, inspector and lists as SVG and HTML |
+| `hangguide.rs` | The printable hanging guide behind Prepare to hang: readiness, wall drawing, level lines, hanging order, one card per frame |
 | `planstair.rs` | The planner's staircase scene: flights, turns, handrail, guide lines |
 | `autofit.rs` | Constrained Auto fit. It builds candidate layouts, scores them, and picks the best one that fits |
-| `stair.rs` | The standalone staircase calculator |
-| `hang.rs` | The hanging calculator: one centred row |
 | `tpl.rs` | The five templates on a 96 × 60 in wall |
 | `svg.rs` | Scaled wall drawings with tape-measure rulers |
 | `fmt.rs` | Number formatting: inches to the nearest 1/16, and cm |
@@ -60,15 +59,15 @@ Units: inside the engine everything is in **inches**. Centimetres are converted 
 
 | Module | Job |
 | --- | --- |
-| `main.rs` | Lists the pages and writes them to `dist/`. Every internal link gets a page: missing guides become placeholders, so no link leads nowhere |
+| `main.rs` | Lists the pages and writes them to `dist/`, plus `404.html`. The build stops if an internal link points at a page that does not exist |
 | `appshell.rs` | The application shell: top bar, tool rail, side panels, status bar |
-| `tools.rs` | The four tool panels, drawn with the engine |
-| `layout.rs` | Brand, logo, footer navigation and the shared long-form blocks |
+| `tools.rs` | The tool panels (planner, staircase, templates), drawn with the engine |
+| `layout.rs` | Brand name and logo |
 | `content.rs` | The parser for `content/*.txt` |
 
 ## The page (`static/app.js`)
 
-`static/app.js` has no build step and no framework. It handles the panels, the theme, the tabs and remembered UI state (`localStorage`). It forwards each event to the engine.
+`static/app.js` has no build step and no framework. It handles the panels, the theme and remembered UI state (`localStorage`). It forwards each event to the engine.
 
 ## The desktop app (`desktop/`)
 
@@ -76,5 +75,5 @@ A Tauri 2 app shows `dist/` in a native window and opens `/layout-planner`. It a
 
 - a native macOS menu. Each menu item calls `window.__pwpMenu(id)` with ids such as `plan:<cmd>`, `ui:<x>`, `zoom:<x>` and `go:<path>`
 - a real Save dialog (`save_file`) and opening printable sheets in the default browser (`open_sheet`)
-- an `in-app` class on the page, which hides the web-only parts (page menu bar, Ideas, links to pages outside the app)
+- an `in-app` class on the page, which hides the web-only parts (page menu bar, links to pages outside the app)
 - a self-test that runs when `PWP_SELFTEST` names a report file

@@ -46,7 +46,7 @@ fn sec_in(step: u8, title: &str, body: &str) -> String {
 }
 
 /// The planning steps, KiCad style: each one shows only its own tools.
-const STEPS: [(&str, &str); 3] = [("Wall", "Size, keep-out zones and upper limit"), ("Pictures", "Frames to hang"), ("Layout", "Arrange and check")];
+const STEPS: [(&str, &str); 4] = [("Wall", "Size, keep-out zones, areas and lines"), ("Pictures", "Frames to hang"), ("Layout", "Arrange the frames"), ("Hang", "Check and print the marks")];
 
 fn flow_nav() -> String {
     let mut o = String::from("<nav class=\"flow\" aria-label=\"Planning steps\"><ol>");
@@ -68,105 +68,13 @@ fn flow_next(step: usize) -> String {
     let next = if step < STEPS.len() {
         format!("<button type=\"button\" class=\"btn primary\" data-goto=\"{}\">Next: {} →</button>", step + 1, STEPS[step].0)
     } else {
-        "<button type=\"button\" class=\"btn primary\" data-cmd=\"prepare\">Prepare to hang</button>".to_string()
+String::new()
     };
     format!("<div class=\"flow-next\" data-st=\"{step}\">{back}{next}</div>")
 }
 
 fn sec(title: &str, body: &str) -> String {
     format!("<details class=\"sec\" open><summary class=\"sec-h\"><h3 class=\"sec-t\">{title}</h3><svg class=\"chev\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" aria-hidden=\"true\"><path d=\"M4 6l4 4 4-4\"/></svg></summary><div class=\"sec-b\">{body}</div></details>")
-}
-
-// ---------------------------------------------------------------- staircase
-
-#[allow(dead_code)]
-pub fn stair() -> Parts {
-    let o = Out(geom::handle("stair", "_changed=init"));
-    let u = "<span class=\"uw\">in</span>";
-    let mut a = String::from("<input type=\"hidden\" name=\"u0\" id=\"st-u0\" value=\"in\">");
-    let _ = write!(
-        a,
-        "<div class=\"row-unit\">{}<label class=\"fld\"><span>Unit</span><select class=\"sel\" name=\"unit\" id=\"st-unit\"><option value=\"in\">inches</option><option value=\"cm\">cm</option></select></label></div>",
-        num("st-ww", "ww", "Wall width", "144")
-    );
-    a.push_str(&num("st-wh", "wh", "Wall height", "108"));
-    let _ = write!(
-        a,
-        "<div class=\"row2\">{}{}</div>",
-        num("st-rise", "rise", &format!("Step rise ({u})"), "7"),
-        num("st-run", "run", &format!("Step run ({u})"), "11")
-    );
-    a.push_str(&num("st-steps", "steps", "Number of steps", "12"));
-    a.push_str("<label class=\"fld\"><span>Ascending direction</span><select class=\"sel\" name=\"dir\" id=\"st-dir\"><option value=\"ltr\">Left to right</option><option value=\"rtl\">Right to left</option></select></label>");
-    let _ = write!(a, "<p class=\"box pitch\" id=\"st-pitch\" aria-live=\"polite\">{}</p>", o.get("st-pitch"));
-    let mut b = String::new();
-    b.push_str(&num("st-land", "land", &format!("Landing edge from left ({u})"), "72"));
-    b.push_str(&num("st-off", "off", &format!("Frame 1 offset from landing ({u})"), "0"));
-    let _ = write!(b, "<p class=\"box derived\" id=\"st-derived\">{}</p>", o.get("st-derived"));
-    b.push_str(&num("st-cf", "cf", &format!("Frame 1 centre from floor ({u})"), "46"));
-    b.push_str("<label class=\"chk\"><input type=\"checkbox\" name=\"follow\" id=\"st-follow\" checked> Follow measured stair pitch</label><div id=\"st-angle-wrap\"></div>");
-    b.push_str(&num("st-spacing", "spacing", &format!("Centre spacing along baseline ({u})"), "19"));
-    let mut c = num("st-count", "count", "Frame count", "5");
-    let _ = write!(c, "<div class=\"sizes\"><span class=\"lbl\">Actual frame sizes ({u})</span><div class=\"sizes-scroll\" id=\"st-sizes\">{}</div></div>", o.get("st-sizes"));
-    let left = [sec("Rise, run &amp; direction", &a), sec("Physical datum", &b), sec("Frames", &c)].concat();
-
-    let center = format!(
-        "<div class=\"stage-wrap\" data-stage><div class=\"stage-card\"><div class=\"stage-title\"><span class=\"eyebrow\">Live geometry</span><h2>Level frames on a measured baseline</h2></div><div id=\"st-svg\" class=\"plotbox\">{}</div><p class=\"note\">The dashed line joins the frame centres. Every frame stays level to the floor; the rise, run, direction and first centre set the real coordinates.</p></div></div>",
-        o.get("st-svg")
-    );
-
-    let right = format!(
-        "<div class=\"insp\"><div class=\"insp-sec\"><p class=\"eyebrow\">Coordinate output</p><h2 class=\"insp-h\">Install reference</h2><div id=\"st-status\" aria-live=\"polite\">{}</div></div>\
-         <div class=\"insp-sec\"><div class=\"tiles\" id=\"st-stats\">{}</div></div><div class=\"insp-sec\" id=\"st-table\">{}</div>\
-         <div class=\"insp-sec\"><p class=\"note\">These numbers place level frame rectangles. They become a nail map once measured hardware offsets are added in the planner.</p>\
-         <div class=\"btn-col\"><button type=\"button\" class=\"btn wide\" data-cmd=\"download\">{}Download stair plan</button>\
-         <button type=\"button\" class=\"btn wide\" data-cmd=\"print\">{}Print / PDF</button><a class=\"btn primary wide\" href=\"/layout-planner#t=stair\">Open in the planner</a></div></div>\
-         <div class=\"insp-sec\"><h2 class=\"sub-h\">Frame-edge layout plan</h2><div class=\"facts\"><div><h3>Reference datum</h3><p>The centre of frame 1 is the physical reference; every later centre is projected along the baseline.</p></div><div><h3>Two directions</h3><p>Left-to-right and right-to-left climbs mirror x while height keeps rising.</p></div><div><h3>Scope boundary</h3><p>This plans wall art. It is not advice on building codes, stairs, guards or handrails.</p></div></div></div></div>",
-        o.get("st-status"),
-        o.get("st-stats"),
-        o.get("st-table"),
-        icon_download(),
-        icon_print()
-    );
-    Parts { tool: "stair", left_title: "Stair inputs", left, center, right, actions: String::new(), status: String::new() }
-}
-
-// ---------------------------------------------------------------- calculator
-
-pub fn hang() -> Parts {
-    let o = Out(geom::handle("hang", "_changed=init"));
-    let u = "<span class=\"uw\">cm</span>";
-    let mut a = String::from("<input type=\"hidden\" name=\"u0\" id=\"hg-u0\" value=\"cm\">");
-    let _ = write!(
-        a,
-        "<div class=\"row2\">{}<label class=\"fld\"><span>Unit</span><select class=\"sel\" name=\"unit\" id=\"hg-unit\"><option value=\"cm\">centimetres</option><option value=\"in\">inches</option></select></label></div>",
-        num("hg-ww", "ww", &format!("Wall width ({u})"), "240")
-    );
-    let _ = write!(a, "<div class=\"row2\">{}{}</div>", num("hg-n", "n", "Number of frames", "4"), num("hg-ch", "ch", &format!("Centre height ({u})"), "145"));
-    let _ = write!(a, "<div class=\"row2\">{}{}</div>", num("hg-fw", "fw", &format!("Frame width ({u})"), "30"), num("hg-fh", "fh", &format!("Frame height ({u})"), "40"));
-    let mut b = String::from("<label class=\"fld\"><span>Spacing method</span><select class=\"sel\" name=\"method\" id=\"hg-method\"><option value=\"gap\">Hold the gap, read the margins</option><option value=\"total\">Hold the total width, read the gap</option></select></label>");
-    let _ = write!(b, "<div id=\"hg-mwrap\">{}</div>", o.get("hg-mwrap"));
-    let c = format!(
-        "<label class=\"fld\"><span>Measured drop from frame top ({u}, optional)</span><input class=\"num\" inputmode=\"decimal\" id=\"hg-drop\" name=\"drop\" value=\"\" placeholder=\"e.g. 5\" autocomplete=\"off\"></label>\
-         <p class=\"note\">Pull the wire or sawtooth tight as if loaded, measure from the frame's top edge down to the hook point and enter it here. Without it the result stays a frame-edge plan.</p>"
-    );
-    let left = [sec("Wall and frames", &a), sec("Spacing", &b), sec("Hook", &c)].concat();
-    let center = format!(
-        "<div class=\"stage-wrap\" data-stage><div class=\"stage-card\"><div class=\"stage-title\"><span class=\"eyebrow\">Measured result</span><h2>Row drawn to scale</h2></div><div id=\"hg-svg\" class=\"plotbox\">{}</div><p class=\"note\" id=\"hg-caption\">{}</p></div></div>",
-        o.get("hg-svg"),
-        o.get("hg-caption")
-    );
-    let right = format!(
-        "<div class=\"insp\"><div class=\"insp-sec\"><p class=\"eyebrow\">Result</p><h2 class=\"insp-h\">Measured result</h2><div class=\"tiles tiles3\" id=\"hg-tiles\" aria-live=\"polite\">{}</div><div id=\"hg-warn\">{}</div></div>\
-         <div class=\"insp-sec\" id=\"hg-table\">{}</div>\
-         <div class=\"insp-sec\"><p class=\"note\">Inch values are rounded to the nearest 1/16 in, as a tape reads. Each left edge is measured from the wall's left corner, so rounding never adds up.</p>\
-         <div class=\"btn-col\"><button type=\"button\" class=\"btn wide\" data-cmd=\"copy\">{}Copy measurements</button><a class=\"btn primary wide\" href=\"/layout-planner#t=linear\">Open in the planner</a></div></div></div>",
-        o.get("hg-tiles"),
-        o.get("hg-warn"),
-        o.get("hg-table"),
-        icon_copy()
-    );
-    Parts { tool: "hang", left_title: "Calculator inputs", left, center, right, actions: String::new(), status: String::new() }
 }
 
 // ---------------------------------------------------------------- templates
@@ -196,20 +104,13 @@ pub fn templates(printnote: &str) -> Parts {
     let mut center = String::from("<div class=\"cards-wrap\"><div class=\"tp-cards\">");
     for t in tpl::TEMPLATES.iter() {
         let id = t.id;
-        let guide = match id {
-            "grid" => "/grid-layout",
-            "salon" => "/arrangements",
-            "balanced" => "/above-couch",
-            "linear" => "/hallway",
-            _ => "/staircase",
-        };
         let _ = write!(
             center,
             "<article class=\"tpc\" id=\"{id}\"><div class=\"tpc-top\"><div><p class=\"eyebrow\">{} frames · dimensioned</p><h2>{}</h2><p class=\"blurb\">{}</p>\
              <div class=\"tiles\"><div class=\"tile\"><p>Outside width</p><div id=\"tp-{id}-w\">{}</div></div><div class=\"tile\"><p>Outside height</p><div id=\"tp-{id}-h\">{}</div></div></div>\
              <p class=\"best\"><b>Best for</b><span>{}</span></p></div>\
              <div class=\"tpc-prev\"><div id=\"tp-{id}-svg\">{}</div><p class=\"note\" id=\"tp-{id}-cap\">{}</p></div></div>\
-             <div class=\"tpc-bot\"><p class=\"note\" id=\"tp-{id}-sizes\">{}</p><div class=\"btn-row\"><a class=\"btn primary\" href=\"/layout-planner#t={id}\">Open in planner</a><a class=\"btn ghost\" href=\"{guide}\">Related guide</a></div></div></article>",
+             <div class=\"tpc-bot\"><p class=\"note\" id=\"tp-{id}-sizes\">{}</p><div class=\"btn-row\"><a class=\"btn primary\" href=\"/layout-planner#t={id}\">Open in planner</a></div></div></article>",
             t.frames.len(),
             esc(t.name),
             esc(t.blurb),
@@ -251,7 +152,7 @@ pub fn planner(scene: &str) -> Parts {
          <button type=\"button\" class=\"btn\" data-cmd=\"photodel\" aria-label=\"Remove photo\">Remove photo</button></div></details>\
          <span class=\"lbl\">Measure across from</span><div class=\"seg\" role=\"group\" data-toggle=\"from\"><button type=\"button\" class=\"on\" aria-pressed=\"true\" data-cmd=\"from\" data-arg=\"left\">Left edge</button><button type=\"button\" aria-pressed=\"false\" data-cmd=\"from\" data-arg=\"right\">Right edge</button></div>\
          <span class=\"lbl\">Measure height from</span><div class=\"seg\" role=\"group\" data-toggle=\"height\"><button type=\"button\" class=\"on\" aria-pressed=\"true\" data-cmd=\"height\" data-arg=\"floor\">Floor</button><button type=\"button\" aria-pressed=\"false\" data-cmd=\"height\" data-arg=\"ceiling\">Ceiling</button></div>\
-         <p class=\"note\">Readings only. The plan and printouts always measure from the bottom-left corner.</p>",
+         <p class=\"note\">The marks, the install sheet and the hanging guide all measure from this corner; on a staircase that turns, from that end of each wall. The Left and Bottom fields of a frame stay measured from the bottom-left.</p>",
         if stair { "Staircase" } else { "Wall 1" },
         icon_photo()
     );
@@ -293,18 +194,32 @@ pub fn planner(scene: &str) -> Parts {
     let segments = if stair {
         "<div class=\"row2\"><label class=\"fld\"><span>Plan starts at</span><select class=\"sel\" id=\"ar-start\"><option value=\"bottom\">the bottom of the stairs</option><option value=\"top\">the top of the stairs</option></select></label>\
          <label class=\"fld\"><span>Segments</span><input class=\"num\" inputmode=\"numeric\" id=\"ar-n\" value=\"3\"></label></div>\
-         <button type=\"button\" class=\"btn wide\" data-cmd=\"segments\">Split the flight into segments</button>\
-         <p class=\"note\">Segment 1 is where the plan starts. The frames are shared out over the segments in list order; move one with its Fill area field in the inspector.</p>"
+         <div class=\"row2\"><label class=\"fld\"><span>At the edges, frames</span><select class=\"sel\" id=\"ar-edges\"><option value=\"keep\">keep a distance of</option><option value=\"overlap\">may overlap by</option></select></label>\
+         <label class=\"fld\"><span>Distance / overlap</span><input class=\"num\" inputmode=\"decimal\" id=\"ar-edge\" placeholder=\"0\" value=\"\"></label></div>\
+         <button type=\"button\" class=\"btn primary wide\" data-cmd=\"segments\">Split the flight into segments</button>\
+         <p class=\"note\">Segment 1 is where the plan starts. The frames are shared out over the segments in list order; move one with the Segment field in the inspector. At the edges, frames either keep a distance from the segment's border or may reach into the neighbouring segment by the overlap.</p>"
     } else {
         ""
     };
-    let areas = format!(
-        "{segments}<div class=\"btn-grid\"><button type=\"button\" class=\"btn\" data-cmd=\"addarea\" title=\"A new area, around the selected frames if any\">Add area</button><button type=\"button\" class=\"btn\" data-cmd=\"sharearea\" title=\"Share the frames of unlocked areas out again, in list order\">Share frames out</button></div>\
+    let (area_word, areas_word) = if stair { ("segment", "Segments") } else { ("area", "Fill areas") };
+    let areas_def = format!(
+        "{segments}<button type=\"button\" class=\"btn wide\" data-cmd=\"addarea\" title=\"A new {area_word}, around the selected frames if any\">Add {area_word}</button>\
          <ul class=\"zones\" id=\"lp-areas\">{}</ul>\
-         <button type=\"button\" class=\"btn primary wide\" data-cmd=\"areafitall\">{}Fit all areas</button>\
-         <p class=\"note\">An area is a part of the wall with its own frames and its own Auto fit, which fills it as far as the frames allow. Lock an area once you like it: its frames stay put while you work on the rest. The main Auto fit only moves frames that are in no area.</p>",
+         <p class=\"note\">{}</p>",
         o.get("lp-areas"),
-        icon_magic()
+        if stair {
+            "A segment is a part of the wall with its own frames and its own fit. Drag its tab to move it and its edges to resize it; neighbours follow a shared edge."
+        } else {
+            "A fill area is a part of the wall with its own frames and its own fit, for example one each side of a window. Drag its tab to move it and its edges to resize it."
+        }
+    );
+    let areas_fit = format!(
+        "<ul class=\"zones\" id=\"lp-areafit\">{}</ul>\
+         <div class=\"btn-grid\"><button type=\"button\" class=\"btn\" data-cmd=\"sharearea\" title=\"Share the frames of unlocked {areas_l} out again, in list order\">Share frames out</button><button type=\"button\" class=\"btn primary\" data-cmd=\"areafitall\">{}Fit all</button></div>\
+         <p class=\"note\">Fit arranges one {area_word}'s frames to fill it; Fit all does every unlocked one and moves frames that do not fit to one with room. Lock a {area_word} once you like it. The main Auto fit only moves frames that are in no {area_word}.</p>",
+        o.get("lp-areafit"),
+        icon_magic(),
+        areas_l = areas_word.to_lowercase()
     );
     let project = format!(
         "<div class=\"btn-grid\"><button type=\"button\" class=\"btn\" data-cmd=\"save\">{}Save</button><button type=\"button\" class=\"btn\" data-cmd=\"load\">{}Load</button>\
@@ -342,12 +257,30 @@ pub fn planner(scene: &str) -> Parts {
         if stair { "above the line below" } else { "above the floor" }
     );
     let frames_list = format!(
-        "<ul class=\"frames\" id=\"lp-frames\">{}</ul>",
+        "<ul class=\"frames\" id=\"lp-frames\">{}</ul><p class=\"note\">Click a picture to edit its size, frame, hooks and position in the inspector on the right.</p>",
         o.get("lp-frames")
     );
     let groups = "<div class=\"btn-grid\"><button type=\"button\" class=\"btn\" data-cmd=\"selall\">Select all</button><button type=\"button\" class=\"btn\" data-cmd=\"selnone\">Clear selection</button>\
          <button type=\"button\" class=\"btn\" data-cmd=\"group\">Group</button><button type=\"button\" class=\"btn\" data-cmd=\"ungroup\">Ungroup</button></div>\
          <p class=\"note\">Drag a box on an empty part of the wall to select several frames (Shift adds to the selection). Selected frames move together; a group stays together, also in Auto fit.</p>";
+    // step 4: check the layout and get the marks onto the wall
+    let check = format!("<div id=\"lp-fit\">{}</div>", o.get("lp-fit"));
+    let marks = format!(
+        "<p class=\"note\" id=\"lp-markssub\">across from the left edge, up from the floor</p>\
+         <div class=\"marks-wrap\"><table class=\"marks\"><thead><tr><th>No.</th><th>Frame</th><th>Across</th><th>Up</th>{}</tr></thead><tbody id=\"lp-marks\">{}</tbody></table></div>\
+         <div class=\"lp-notes\" id=\"lp-notes\">{}</div>",
+        if stair { "<th title=\"Measured straight up from the step below the nail\">Above step</th>" } else { "" },
+        o.get("lp-marks"),
+        o.get("lp-notes")
+    );
+    let print = format!(
+        "<button type=\"button\" class=\"btn primary wide\" data-cmd=\"prepare\">{0}Prepare to hang</button>\
+         <p class=\"note\">A printable hanging guide: tools, the measuring corner, shared level lines, the hanging order and one card per frame with its nail marks.</p>\
+         <div class=\"btn-grid\"><button type=\"button\" class=\"btn\" data-cmd=\"sheet\">Install sheet</button><button type=\"button\" class=\"btn\" data-cmd=\"papertpl\">Paper template</button></div>\
+         <p class=\"note\">The install sheet is one table of every mark. The paper template prints each frame at full size to tape to the wall.</p>",
+        icon_print()
+    );
+    let numbers = format!("<div id=\"lp-numbers\">{}</div>", o.get("lp-numbers"));
     // step 1: the wall (and on the staircase page, the stairs and the rail)
     if stair {
         let stairs = format!(
@@ -373,6 +306,8 @@ pub fn planner(scene: &str) -> Parts {
         left.push_str(&sec_in(1, "Wall segments &amp; turns", &format!("<div id=\"sc-walls\" class=\"stack\">{}</div>", o.get("sc-walls"))));
         left.push_str(&sec_in(1, "Handrail", &rail));
         left.push_str(&sec_in(1, "No-go zones", &zones));
+        left.push_str(&sec_in(1, areas_word, &areas_def));
+        left.push_str(&sec_in(1, "Guide lines", &lines));
         left.push_str(&sec_in(1, "Upper limit", &limit));
         left.push_str(&flow_next(1));
         left.push_str(&sec_in(2, "Add pictures", &add));
@@ -383,6 +318,8 @@ pub fn planner(scene: &str) -> Parts {
     } else {
         left.push_str(&sec_in(1, "Wall", &wall));
         left.push_str(&sec_in(1, "No-go zones", &zones));
+        left.push_str(&sec_in(1, areas_word, &areas_def));
+        left.push_str(&sec_in(1, "Guide lines", &lines));
         left.push_str(&sec_in(1, "Upper limit", &limit));
         left.push_str(&flow_next(1));
         left.push_str(&sec_in(2, "Add pictures", &add));
@@ -391,15 +328,19 @@ pub fn planner(scene: &str) -> Parts {
         left.push_str(&flow_next(2));
     }
     left.push_str(&sec_in(3, "Auto fit", &autofit));
-    left.push_str(&sec_in(3, "Fill areas", &areas));
+    left.push_str(&sec_in(3, &format!("Fit {}", areas_word.to_lowercase()), &areas_fit));
     left.push_str(&sec_in(3, "Selection &amp; groups", groups));
-    left.push_str(&sec_in(3, "Guide lines", &lines));
     left.push_str(&flow_next(3));
+    left.push_str(&sec_in(4, "Layout check", &check));
+    left.push_str(&sec_in(4, "Print for the wall", &print));
+    left.push_str(&sec_in(4, "Marks, in hanging order", &marks));
+    left.push_str(&sec_in(4, "Plan numbers", &numbers));
+    left.push_str(&flow_next(4));
     let _ = &project;
     let left = format!("<div class=\"flow-body\" data-active=\"1\">{left}</div>");
 
     // ---- workspace
-    let mut tools = String::from("<div class=\"toolbar\" role=\"toolbar\" aria-label=\"Arrange frames\"><div class=\"tgroup\"><button type=\"button\" class=\"ib\" id=\"lp-seltool\" aria-pressed=\"false\" aria-label=\"Selection tool: drag a box over frames to select them (S)\" title=\"Selection tool: drag a box over frames, even starting on a frame (S)\"><svg viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" aria-hidden=\"true\"><rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\" rx=\"1\" stroke-dasharray=\"2 2\"/><path d=\"M8 7l5 2-2 1-1 2z\" fill=\"currentColor\"/></svg></button></div><div class=\"tgroup\">");
+    let mut tools = String::from("<div class=\"toolbar\" role=\"toolbar\" aria-label=\"Arrange frames\"><div class=\"tgroup\"><button type=\"button\" class=\"ib\" id=\"lp-seltool\" aria-pressed=\"false\" aria-label=\"Selection tool: drag a box over frames to select them (S)\" title=\"Selection tool: drag a box over frames, even starting on a frame (S)\"><svg viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" aria-hidden=\"true\"><rect x=\"2.5\" y=\"2.5\" width=\"11\" height=\"11\" rx=\"1\" stroke-dasharray=\"2 2\"/><path d=\"M8 7l5 2-2 1-1 2z\" fill=\"currentColor\"/></svg></button><button type=\"button\" class=\"ib\" id=\"lp-meastool\" aria-pressed=\"false\" aria-label=\"Measure: drag between two points on the wall (M)\" title=\"Measure: drag between two points; ends snap to frames and edges, Shift keeps it level (M)\"><svg viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" aria-hidden=\"true\"><path d=\"M2 11.5 11.5 2l2.5 2.5L4.5 14z\"/><path d=\"M5 9.5l1.2 1.2M7 7.5l1.6 1.6M9 5.5l1.2 1.2\"/></svg></button></div><div class=\"tgroup\">");
     tools.push_str(&ib("undo", "Undo (Ctrl+Z)", "<path d=\"M5.5 4 2.5 7l3 3M2.5 7h7a4 4 0 0 1 0 8H8\"/>"));
     tools.push_str(&ib("redo", "Redo (Ctrl+Shift+Z)", "<path d=\"M10.5 4l3 3-3 3M13.5 7h-7a4 4 0 0 0 0 8H8\"/>"));
     tools.push_str("</div><div class=\"tgroup\">");
@@ -428,27 +369,14 @@ pub fn planner(scene: &str) -> Parts {
         o.get("lp-canvas")
     );
 
-    // ---- inspector
+    // ---- inspector: the selected picture only
     let right = format!(
         "<div class=\"insp\"><div class=\"insp-sec\" id=\"lp-head\" aria-live=\"polite\">{}</div>\
-         <div class=\"insp-sec\"><input type=\"file\" class=\"vh\" tabindex=\"-1\" aria-label=\"Artwork image file\" id=\"lp-imgfile\" accept=\"image/*\"><div id=\"lp-sel\" class=\"stack\">{}</div></div>\
-         <div class=\"insp-sec\"><p class=\"eyebrow\">Verify</p><h2 class=\"insp-h\">Fit &amp; install</h2><div id=\"lp-fit\">{}</div></div>\
-         <div class=\"insp-sec flush\"><div class=\"marks-h\"><h2 class=\"sub-h\">{}</h2><h3>Marks, in hanging order</h3><p id=\"lp-markssub\">across from the left edge, up from the floor</p></div>\
-         <table class=\"marks\"><thead><tr><th>No.</th><th>Frame</th><th>Across</th><th>Up</th>{}</tr></thead><tbody id=\"lp-marks\">{}</tbody></table></div>\
-         <div class=\"insp-sec\"><div class=\"btn-col\"><button type=\"button\" class=\"btn wide\" data-cmd=\"sheet\">{}Install sheet</button><button type=\"button\" class=\"btn wide\" data-cmd=\"papertpl\">Full-size paper template</button></div>\
-         <div class=\"lp-notes\" id=\"lp-notes\">{}</div></div>\
-         <div class=\"insp-sec\"><h3 class=\"sub-h\">Plan numbers</h3><div id=\"lp-numbers\">{}</div></div>{}</div>",
+         <div class=\"insp-sec\"><input type=\"file\" class=\"vh\" tabindex=\"-1\" aria-label=\"Artwork image file\" id=\"lp-imgfile\" accept=\"image/*\"><div id=\"lp-sel\" class=\"stack\">{}</div></div>{}</div>",
         o.get("lp-head"),
         o.get("lp-sel"),
-        o.get("lp-fit"),
-        if stair { "Install reference" } else { "Frame-edge layout plan" },
-        if stair { "<th title=\"Measured straight up from the step below the nail\">Above step</th>" } else { "" },
-        o.get("lp-marks"),
-        icon_print(),
-        o.get("lp-notes"),
-        o.get("lp-numbers"),
         if stair {
-            "<div class=\"insp-sec\"><h2 class=\"sub-h\">Frame-edge layout plan</h2><div class=\"facts\"><div><h3>Reference datum</h3><p>The centre of frame 1 is the physical reference; in Linear mode every later centre is projected along the stair baseline.</p></div><div><h3>Two directions</h3><p>Left-to-right and right-to-left climbs mirror the layout while height keeps rising.</p></div><div><h3>Scope boundary</h3><p>This plans wall art. It is not advice on building codes, stairs, guards or handrails.</p></div></div></div>"
+            "<div class=\"insp-sec\"><p class=\"note\">This plans wall art. It is not advice on building codes, stairs, guards or handrails.</p></div>"
         } else {
             ""
         }

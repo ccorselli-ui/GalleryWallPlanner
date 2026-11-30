@@ -268,9 +268,9 @@ fn snapping_list_editing_quantity_projects_photo_and_options() {
     // add three 20 x 25 frames in one go
     let o = plan("cmd=addstd\narg=c:20x25\nn=3");
     assert!(msg(&o).contains("Added 3 ×"), "{}", msg(&o));
-    // edit a frame from the list
+    // edit a frame by its id (the list shows the new size; editing is in the inspector)
     let o = plan("cmd=fedit\narg=1\nname=w\nvalue=33");
-    assert!(o.get("lp-frames").contains("value=\"33\""), "{}", o.get("lp-frames"));
+    assert!(o.get("lp-frames").contains("33 x 25 cm") || o.get("lp-frames").contains("33 x 50 cm"), "{}", o.get("lp-frames"));
     // snapping: drag frame 1 near frame 2's top edge and expect a hint
     plan("cmd=resize\npxw=900\npxh=700");
     let c = plan("cmd=sel\narg=2").get("lp-canvas");

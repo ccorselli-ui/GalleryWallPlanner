@@ -44,6 +44,17 @@ impl Plan {
         p
     }
 
+    /// The measuring corner that suits this stair: the bottom-right one when it
+    /// turns left (or, without a turn, climbs right to left), else the
+    /// bottom-left one. None without a stair.
+    pub fn stair_from_right(&self) -> Option<bool> {
+        let st = self.stair.as_ref()?;
+        Some(match st.turns.first() {
+            Some(t) => !t.right,
+            None => st.rtl,
+        })
+    }
+
     fn rtl(&self) -> bool {
         self.stair.as_ref().map_or(false, |s| s.rtl)
     }
