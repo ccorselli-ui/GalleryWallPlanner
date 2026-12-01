@@ -13,6 +13,10 @@ The app should also run on Windows and Linux. A Tauri app for those systems cann
 
 The desktop code keeps one branch per system where systems differ: opening a printed sheet (`open`, `cmd /C start`, `xdg-open`) and the menu (the macOS app menu, or About in Help and Quit in File). The macOS build stays local in `desktop/build-mac.sh`.
 
+## Amendment (2026-12-01)
+
+The workflow also builds a universal macOS `.dmg` (Apple Silicon and Intel) on GitHub's macOS machine, so every release has all three systems from the same code. It is not signed by Apple; signing and notarizing need an Apple Developer ID and can be added to the workflow later.
+
 ## Consequences
 
 - One codebase and one interface for all three systems.

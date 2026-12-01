@@ -52,7 +52,7 @@ Get the installer for your system from the [latest release](../../releases/lates
 | --- | --- | --- |
 | Windows 10 / 11 | `.msi` or `-setup.exe` | Not code-signed yet. SmartScreen may ask once: choose *More info* → *Run anyway*. |
 | Linux | `.deb`, `.rpm` or `.AppImage` | Ubuntu 22.04+, Debian 12+, Fedora 36+ and similar. For the AppImage, make it executable, then run it. |
-| macOS | build it yourself | `sh desktop/build-mac.sh` (see below). |
+| macOS 11+ (Apple Silicon and Intel) | `.dmg` | Not signed by Apple yet, so macOS blocks it at first. After dragging the app to Applications, run once in Terminal: `xattr -dr com.apple.quarantine "/Applications/Picture Wall Planner.app"` |
 
 ## Build from source
 

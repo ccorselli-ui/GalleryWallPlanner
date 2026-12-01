@@ -1,18 +1,26 @@
-# Builds the desktop app for Windows and Linux and attaches the installers to
-# a draft GitHub release. Runs when a version tag (v1.2.3) is pushed, or by hand
-# from the Actions tab. Nothing is public until the draft is published.
+# Builds the desktop app for Windows, Linux and macOS and attaches the
+# installers to a draft GitHub release. Runs when a version tag (v1.2.3) is
+# pushed, or by hand from the Actions tab (all systems, or one of them). Nothing
+# is public until the draft is published.
 name: Release
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Build only these systems"
+        type: choice
+        options: [all, windows-linux, macos]
+        default: all
 
 permissions:
   contents: write
 
 jobs:
   desktop:
+    if: github.event_name != 'workflow_dispatch' || inputs.only != 'macos'
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +71,43 @@ jobs:
 
             **Windows:** run the `.msi`, or the `-setup.exe`. The app uses Microsoft Edge WebView2, which Windows 10 and 11 already have; the installer fetches it if it is missing.
             **Linux:** install the `.deb` (Debian, Ubuntu) or the `.rpm` (Fedora, openSUSE), or make the `.AppImage` executable and run it.
+            **macOS 11 or later (Apple Silicon and Intel):** open the `.dmg` and drag the app to Applications. The app is not yet signed by Apple, so macOS blocks it at first ("damaged" or "cannot be opened"). Run this once in Terminal, then open it normally: `xattr -dr com.apple.quarantine "/Applications/Picture Wall Planner.app"`
 
             The installers are not code-signed, so Windows SmartScreen may ask you to confirm ("More info", then "Run anyway").
+          releaseDraft: true
+          prerelease: false
+
+  macos:
+    if: github.event_name != 'workflow_dispatch' || inputs.only != 'windows-linux'
+    name: macOS (universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown,aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            desktop -> target
+
+      - name: Engine tests
+        run: cargo test -p geom
+
+      - name: Build the website (engine to WebAssembly, pages to dist/)
+        run: sh build.sh
+
+      - name: Build the universal .dmg and attach it to the draft release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          args: --target universal-apple-darwin --bundles dmg
+          tagName: v__VERSION__
+          releaseName: Picture Wall Planner __VERSION__
           releaseDraft: true
           prerelease: false
