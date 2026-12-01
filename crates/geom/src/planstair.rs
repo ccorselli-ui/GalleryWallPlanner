@@ -56,7 +56,7 @@ impl Plan {
     }
 
     fn rtl(&self) -> bool {
-        self.stair.as_ref().map_or(false, |s| s.rtl)
+        self.stair.as_ref().is_some_and(|s| s.rtl)
     }
     /// Wall x to climb coordinate and back.
     pub fn to_u(&self, x: f64) -> f64 {
@@ -203,9 +203,7 @@ impl Plan {
 
     /// Frames that dip into the stairs or the handrail clearance, or that hang across a wall corner.
     pub fn floor_problem(&self, f: &Frame) -> Option<&'static str> {
-        if self.stair.is_none() {
-            return None;
-        }
+        self.stair.as_ref()?;
         if self.corners_x().iter().any(|c| *c > f.x + 0.05 && *c < f.x + f.w - 0.05) {
             return Some("hangs across a wall corner");
         }
@@ -213,7 +211,7 @@ impl Plan {
         if f.y < need - 0.05 {
             let mut xs = vec![f.x, f.x + f.w];
             xs.extend(self.profile_breaks_x().into_iter().filter(|v| *v > f.x && *v < f.x + f.w));
-            let under_rail = self.rail.as_ref().map_or(false, |r| xs.iter().any(|&x| self.rail_y(x).map_or(false, |y| f.y < y + r.clear - 0.05)));
+            let under_rail = self.rail.as_ref().is_some_and(|r| xs.iter().any(|&x| self.rail_y(x).is_some_and(|y| f.y < y + r.clear - 0.05)));
             Some(if under_rail { "sits below the handrail clearance" } else { "dips into the stairs" })
         } else {
             None

@@ -60,6 +60,10 @@ pub struct Zone {
     pub clear: f64,
 }
 
+/// A group fitted as one frame: (block id, width, height, members as
+/// (id, offset x, offset y, w, h)).
+pub type Block = (u32, f64, f64, Vec<(u32, f64, f64, f64, f64)>);
+
 /// A fill area being moved (by its tab) or resized (by one of its handles).
 #[derive(Clone)]
 struct AreaDrag {
@@ -503,7 +507,7 @@ impl Plan {
     /// A copy of the plan for Auto fit in which every unlocked group is one
     /// frame the size of the group. Returns the copy and, for each block,
     /// (block id, width, height, members as (id, offset x, offset y, w, h)).
-    pub fn autofit_proxy(&self) -> (Plan, Vec<(u32, f64, f64, Vec<(u32, f64, f64, f64, f64)>)>) {
+    pub fn autofit_proxy(&self) -> (Plan, Vec<Block>) {
         let mut p = self.clone();
         for f in p.frames.iter_mut() {
             f.locked = self.held(f);
@@ -1186,8 +1190,8 @@ fn write_wall_values(p: &Plan, out: &mut Out) {
     out.value("sc-offset", &v(p.linear.offset));
     out.action("toggle", &format!("mode:{}", if p.linear_on { "linear" } else { "planner" }));
     out.action("check", &format!("lim-on:{}", if p.limit.is_some() { "1" } else { "0" }));
-    out.value("lim-h", &v(p.limit.as_ref().map(|l| l.h).unwrap_or(if p.stair.is_some() { 200.0 / 2.54 } else { 200.0 / 2.54 })));
-    out.value("lim-ref", if p.limit.as_ref().map_or(false, |l| l.from_rail) { "rail" } else { "stairs" });
+    out.value("lim-h", &v(p.limit.as_ref().map(|l| l.h).unwrap_or(200.0 / 2.54)));
+    out.value("lim-ref", if p.limit.as_ref().is_some_and(|l| l.from_rail) { "rail" } else { "stairs" });
     out.action("check", &format!("sc-rail:{}", if p.rail.is_some() { "1" } else { "0" }));
     // sensible starting values for the "add" fields in the new unit
     let (cw, ch, zw, zh, lv) = if p.cm { ("25", "30", "50", "50", "90") } else { ("10", "12", "20", "20", "36") };
@@ -1356,7 +1360,7 @@ pub fn run(prm: &Params, out: &mut Out) {
                     sess.plan.multi = hit;
                 }
                 if let Some(&first) = sess.plan.multi.first() {
-                    if !sess.plan.sel.map_or(false, |s| sess.plan.multi.contains(&s)) {
+                    if !sess.plan.sel.is_some_and(|s| sess.plan.multi.contains(&s)) {
                         sess.plan.sel = Some(first);
                     }
                 }
@@ -1457,7 +1461,7 @@ pub fn run(prm: &Params, out: &mut Out) {
                 }
             }
             "adown" => {
-                if let Some(id) = arg.parse::<u32>().ok() {
+                if let Ok(id) = arg.parse::<u32>() {
                     if let Some(a) = sess.plan.areas.iter().find(|a| a.id == id) {
                         let handle: String = prm.s("h").chars().filter(|c| matches!(c, 'n' | 's' | 'e' | 'w')).take(2).collect();
                         if a.locked {
@@ -1833,7 +1837,7 @@ pub fn run(prm: &Params, out: &mut Out) {
                 let w = to_in(prm.f("ww", sess.plan.ww), cm);
                 let h = to_in(prm.f("wh", sess.plan.wh), cm);
                 if w > 1.0 && h > 1.0 {
-                    let multi = sess.plan.stair.as_ref().map_or(false, |s| !s.turns.is_empty());
+                    let multi = sess.plan.stair.as_ref().is_some_and(|s| !s.turns.is_empty());
                     if multi {
                         // with several wall segments the width is the sum of the segments
                         if (w - sess.plan.ww).abs() > 0.01 {
@@ -2284,7 +2288,7 @@ pub fn run(prm: &Params, out: &mut Out) {
             }
             "lock" => {
                 let ids = sess.plan.targets();
-                let to = !sess.plan.selected().map_or(false, |f| f.locked);
+                let to = !sess.plan.selected().is_some_and(|f| f.locked);
                 let held_by: Vec<String> = {
                     let p = &sess.plan;
                     let mut v: Vec<String> = p.frames.iter().filter(|f| ids.contains(&f.id)).filter_map(|f| p.locked_area_of(f).map(|a| a.name.clone())).collect();
@@ -2506,7 +2510,7 @@ pub fn run(prm: &Params, out: &mut Out) {
                 }
             }
             "arealock" => {
-                if let Some(id) = arg.parse::<u32>().ok() {
+                if let Ok(id) = arg.parse::<u32>() {
                     if let Some(a) = sess.plan.areas.iter_mut().find(|a| a.id == id) {
                         a.locked = !a.locked;
                         let (lk, name) = (a.locked, a.name.clone());
@@ -2517,7 +2521,7 @@ pub fn run(prm: &Params, out: &mut Out) {
                 }
             }
             "delarea" => {
-                if let Some(id) = arg.parse::<u32>().ok() {
+                if let Ok(id) = arg.parse::<u32>() {
                     if let Some(i) = sess.plan.areas.iter().position(|a| a.id == id) {
                         sess.plan.areas.remove(i);
                         for f in sess.plan.frames.iter_mut().filter(|f| f.area == id) {
@@ -2530,7 +2534,7 @@ pub fn run(prm: &Params, out: &mut Out) {
             }
             "area" => {
                 // edit an area from its fields
-                if let Some(id) = arg.parse::<u32>().ok() {
+                if let Ok(id) = arg.parse::<u32>() {
                     let name = prm.s("name");
                     let raw = prm.s("value").to_string();
                     let v = to_in(prm.f("value", f64::NAN), cm);
@@ -3108,7 +3112,7 @@ fn snap_drag(p: &Plan, movers: &[usize], dx: f64, dy: f64, thr: f64) -> (f64, f6
     let mut bx: Option<(f64, f64, usize)> = None;
     let mut by: Option<(f64, f64, usize)> = None;
     let mut try_x = |d: f64, line: f64, o: usize| {
-        if d.abs() < thr && bx.map_or(true, |c| d.abs() < c.0.abs() - 1e-9) {
+        if d.abs() < thr && bx.is_none_or(|c| d.abs() < c.0.abs() - 1e-9) {
             bx = Some((d, line, o));
         }
     };
@@ -3126,7 +3130,7 @@ fn snap_drag(p: &Plan, movers: &[usize], dx: f64, dy: f64, thr: f64) -> (f64, f6
     }
     try_x(p.ww / 2.0 - (l + r) / 2.0, p.ww / 2.0, usize::MAX);
     let mut try_y = |d: f64, line: f64, o: usize| {
-        if d.abs() < thr && by.map_or(true, |c| d.abs() < c.0.abs() - 1e-9) {
+        if d.abs() < thr && by.is_none_or(|c| d.abs() < c.0.abs() - 1e-9) {
             by = Some((d, line, o));
         }
     };
@@ -3171,11 +3175,11 @@ fn snap_drag(p: &Plan, movers: &[usize], dx: f64, dy: f64, thr: f64) -> (f64, f6
         if vo.0 > vo.1 {
             let mid = (vo.0 + vo.1) / 2.0;
             let gl = l - (o.0 + o.2);
-            if gl >= -0.01 && left.map_or(true, |c| gl < c.0) {
+            if gl >= -0.01 && left.is_none_or(|c| gl < c.0) {
                 left = Some((gl, mid));
             }
             let gr = o.0 - r;
-            if gr >= -0.01 && right.map_or(true, |c| gr < c.0) {
+            if gr >= -0.01 && right.is_none_or(|c| gr < c.0) {
                 right = Some((gr, mid));
             }
         }
@@ -3183,11 +3187,11 @@ fn snap_drag(p: &Plan, movers: &[usize], dx: f64, dy: f64, thr: f64) -> (f64, f6
         if ho.0 > ho.1 {
             let mid = (ho.0 + ho.1) / 2.0;
             let gb = b - (o.1 + o.3);
-            if gb >= -0.01 && below.map_or(true, |c| gb < c.0) {
+            if gb >= -0.01 && below.is_none_or(|c| gb < c.0) {
                 below = Some((gb, mid));
             }
             let ga = o.1 - t;
-            if ga >= -0.01 && above.map_or(true, |c| ga < c.0) {
+            if ga >= -0.01 && above.is_none_or(|c| ga < c.0) {
                 above = Some((ga, mid));
             }
         }

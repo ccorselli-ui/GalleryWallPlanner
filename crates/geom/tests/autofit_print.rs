@@ -9,12 +9,12 @@ fn draw(p: &Plan, moves: &[(u32, f64, f64, f64, f64)]) {
     let mut g = vec![vec!['.'; cols]; rows];
     for (n, &(_, x, y, w, h)) in moves.iter().enumerate() {
         let c = char::from_digit((n + 1) as u32 % 36, 36).unwrap();
-        for r in 0..rows {
-            for k in 0..cols {
+        for (r, row) in g.iter_mut().enumerate() {
+            for (k, cell) in row.iter_mut().enumerate() {
                 let px = (k as f64 + 0.5) / sx;
                 let py = p.wh - (r as f64 + 0.5) / sy;
                 if px >= x && px <= x + w && py >= y && py <= y + h {
-                    g[r][k] = c;
+                    *cell = c;
                 }
             }
         }
@@ -53,8 +53,9 @@ fn draw_stair(p: &Plan, moves: &[(u32, f64, f64, f64, f64)]) {
         let px = (k as f64 + 0.5) / sx;
         let y = p.stair_y(px).unwrap_or(0.0);
         let r = ((p.wh - y) * sy) as usize;
-        for rr in r.min(rows - 1)..rows {
-            g[rr][k] = if rr == r.min(rows - 1) { '#' } else { ':' };
+        let top = r.min(rows - 1);
+        for (rr, row) in g.iter_mut().enumerate().skip(top) {
+            row[k] = if rr == top { '#' } else { ':' };
         }
         if let Some(ry) = p.rail_y(px) {
             let r = ((p.wh - ry) * sy) as usize;
@@ -70,12 +71,12 @@ fn draw_stair(p: &Plan, moves: &[(u32, f64, f64, f64, f64)]) {
     }
     for (n, &(_, x, y, w, h)) in moves.iter().enumerate() {
         let c = char::from_digit((n + 1) as u32 % 36, 36).unwrap();
-        for r in 0..rows {
-            for k in 0..cols {
+        for (r, row) in g.iter_mut().enumerate() {
+            for (k, cell) in row.iter_mut().enumerate() {
                 let px = (k as f64 + 0.5) / sx;
                 let py = p.wh - (r as f64 + 0.5) / sy;
                 if px >= x && px <= x + w && py >= y && py <= y + h {
-                    g[r][k] = c;
+                    *cell = c;
                 }
             }
         }
@@ -123,32 +124,32 @@ fn draw_z(p: &Plan, moves: &[(u32, f64, f64, f64, f64)]) {
     let sx = cols as f64 / p.ww;
     let sy = rows as f64 / p.wh;
     let mut g = vec![vec!['.'; cols]; rows];
-    for r in 0..rows {
-        for k in 0..cols {
+    for (r, row) in g.iter_mut().enumerate() {
+        for (k, cell) in row.iter_mut().enumerate() {
             let px = (k as f64 + 0.5) / sx;
             let py = p.wh - (r as f64 + 0.5) / sy;
             for z in &p.zones {
                 let (x, y, w, h) = z.keep();
                 if px >= x && px <= x + w && py >= y && py <= y + h {
-                    g[r][k] = ',';
+                    *cell = ',';
                 }
                 if px >= z.x && px <= z.x + z.w && py >= z.y && py <= z.y + z.h {
-                    g[r][k] = 'X';
+                    *cell = 'X';
                 }
             }
-            if p.limit.as_ref().map_or(false, |l| (py - l.h).abs() < 0.5 / sy) {
-                g[r][k] = '~';
+            if p.limit.as_ref().is_some_and(|l| (py - l.h).abs() < 0.5 / sy) {
+                *cell = '~';
             }
         }
     }
     for (n, &(_, x, y, w, h)) in moves.iter().enumerate() {
         let c = char::from_digit((n + 1) as u32 % 36, 36).unwrap();
-        for r in 0..rows {
-            for k in 0..cols {
+        for (r, row) in g.iter_mut().enumerate() {
+            for (k, cell) in row.iter_mut().enumerate() {
                 let px = (k as f64 + 0.5) / sx;
                 let py = p.wh - (r as f64 + 0.5) / sy;
                 if px >= x && px <= x + w && py >= y && py <= y + h {
-                    g[r][k] = c;
+                    *cell = c;
                 }
             }
         }
@@ -195,13 +196,13 @@ fn gaps_of(m: &[(u32, f64, f64, f64, f64)]) -> Vec<f64> {
             }
             if (a.2 + a.4).min(b.2 + b.4) - a.2.max(b.2) >= 0.3 * a.4.min(b.4) {
                 let g = b.1 - (a.1 + a.3);
-                if g > -0.01 && g < 12.0 && r.map_or(true, |x| g < x) {
+                if g > -0.01 && g < 12.0 && r.is_none_or(|x| g < x) {
                     r = Some(g);
                 }
             }
             if (a.1 + a.3).min(b.1 + b.3) - a.1.max(b.1) >= 0.3 * a.3.min(b.3) {
                 let g = b.2 - (a.2 + a.4);
-                if g > -0.01 && g < 12.0 && u.map_or(true, |x| g < x) {
+                if g > -0.01 && g < 12.0 && u.is_none_or(|x| g < x) {
                     u = Some(g);
                 }
             }

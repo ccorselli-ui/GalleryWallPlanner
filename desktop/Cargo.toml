@@ -2,7 +2,7 @@
 name = "picture-wall-planner"
 version = "1.0.0"
 edition = "2021"
-description = "Picture Wall Planner as a macOS app"
+description = "Picture Wall Planner as a desktop app for macOS, Windows and Linux"
 publish = false
 
 # its own workspace, so the website build is not affected

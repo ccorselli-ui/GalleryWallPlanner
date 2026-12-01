@@ -1,5 +1,6 @@
-//! Picture Wall Planner as a desktop app: the same pages as the website (the
-//! planner engine is Rust compiled to WebAssembly), shown in a native window.
+//! Picture Wall Planner as a desktop app for macOS, Windows and Linux: the same
+//! pages as the website (the planner engine is Rust compiled to WebAssembly),
+//! shown in a native window.
 //! The app adds what a browser tab does by itself: a real Save dialog for
 //! project files and plans, and opening printable sheets in the default browser.
 
@@ -33,7 +34,25 @@ fn open_sheet(name: String, html: String) -> Result<(), String> {
     let file = if safe.ends_with(".html") { safe } else { format!("{safe}.html") };
     let path = std::env::temp_dir().join(file);
     fs::write(&path, html).map_err(|e| e.to_string())?;
-    Command::new("open").arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
+    open_in_browser(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// The system's own way to open a file in its default app.
+fn open_in_browser(path: &std::path::Path) -> Command {
+    if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        c.arg(path);
+        c
+    } else if cfg!(target_os = "windows") {
+        // `start` is built into cmd; the empty "" is the window title
+        let mut c = Command::new("cmd");
+        c.args(["/C", "start", ""]).arg(path);
+        c
+    } else {
+        let mut c = Command::new("xdg-open");
+        c.arg(path);
+        c
+    }
 }
 
 /// Self-test (only when PWP_SELFTEST names a report file): the page reports
@@ -75,12 +94,16 @@ fn build_menu<R: tauri::Runtime>(h: &tauri::AppHandle<R>) -> tauri::Result<Menu<
         comments: Some("Plan picture walls and staircase galleries to the millimetre.".into()),
         ..Default::default()
     };
+    // macOS: the app menu; Windows and Linux: About goes to Help and Quit to File
+    let mac = cfg!(target_os = "macos");
+    let about_item = PredefinedMenuItem::about(h, Some("About Picture Wall Planner"), Some(about.clone()))?;
+    let quit_item = PredefinedMenuItem::quit(h, None)?;
     let app_menu = Submenu::with_items(
         h,
         "Picture Wall Planner",
         true,
         &[
-            &PredefinedMenuItem::about(h, Some("About Picture Wall Planner"), Some(about))?,
+            &about_item,
             &sep()?,
             &PredefinedMenuItem::services(h, None)?,
             &sep()?,
@@ -88,7 +111,7 @@ fn build_menu<R: tauri::Runtime>(h: &tauri::AppHandle<R>) -> tauri::Result<Menu<
             &PredefinedMenuItem::hide_others(h, None)?,
             &PredefinedMenuItem::show_all(h, None)?,
             &sep()?,
-            &PredefinedMenuItem::quit(h, None)?,
+            &quit_item,
         ],
     )?;
     let file = Submenu::with_items(
@@ -111,6 +134,10 @@ fn build_menu<R: tauri::Runtime>(h: &tauri::AppHandle<R>) -> tauri::Result<Menu<
             &PredefinedMenuItem::close_window(h, None)?,
         ],
     )?;
+    if !mac {
+        file.append(&sep()?)?;
+        file.append(&PredefinedMenuItem::quit(h, Some("Quit"))?)?;
+    }
     let edit = Submenu::with_items(
         h,
         "Edit",
@@ -186,18 +213,24 @@ fn build_menu<R: tauri::Runtime>(h: &tauri::AppHandle<R>) -> tauri::Result<Menu<
         true,
         &[&item("ui:shortcuts", "Keyboard Shortcuts", Some("CmdOrCtrl+/"))?],
     )?;
-    Menu::with_items(h, &[&app_menu, &file, &edit, &arrange, &view, &window, &help])
+    if mac {
+        Menu::with_items(h, &[&app_menu, &file, &edit, &arrange, &view, &window, &help])
+    } else {
+        help.append(&sep()?)?;
+        help.append(&PredefinedMenuItem::about(h, Some("About Picture Wall Planner"), Some(about))?)?;
+        Menu::with_items(h, &[&file, &edit, &arrange, &view, &window, &help])
+    }
 }
 
 fn main() {
     let self_test = std::env::var("PWP_SELFTEST").is_ok();
     tauri::Builder::default()
-        .menu(|h| build_menu(h))
+        .menu(build_menu)
         .on_menu_event(|app, event| {
             // hand the menu choice to the page
             if let Some(w) = app.get_webview_window("main") {
-                let id = event.id().as_ref().replace('\\', "").replace('"', "");
-                let _ = w.eval(&format!("window.__pwpMenu && window.__pwpMenu(\"{id}\")"));
+                let id = event.id().as_ref().replace(['\\', '"'], "");
+                let _ = w.eval(format!("window.__pwpMenu && window.__pwpMenu(\"{id}\")"));
             }
         })
         .on_page_load(move |webview, payload| {

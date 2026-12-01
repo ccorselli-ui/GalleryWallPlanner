@@ -4,7 +4,6 @@ dist/
 desktop/target/
 desktop/out/
 desktop/gen/
-tools/imgcrop/target/
 
 # project-local Rust toolchain (see docs/building.md)
 .toolchain/

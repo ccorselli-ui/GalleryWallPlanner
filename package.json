@@ -1,9 +1,0 @@
-{
-  "name": "picture-wall-planner",
-  "version": "1.0.0",
-  "private": true,
-  "description": "Plan where pictures go on a wall. Built in Rust: a static site generator plus a WebAssembly planner engine.",
-  "scripts": {
-    "build": "sh ./build.sh"
-  }
-}

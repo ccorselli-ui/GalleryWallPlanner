@@ -1,71 +1,113 @@
+<div align="center">
+
+<img src="desktop/icons/128x128.png" width="96" alt="Picture Wall Planner icon">
+
 # Picture Wall Planner
 
-Picture Wall Planner works out where pictures go on a wall. You measure the wall and the frames, and it gives every nail position.
-It runs as a static website and as a macOS app. Everything is written in Rust.
+**Plan picture walls and staircase galleries to the millimetre, then print every nail position.**
 
-It has four tools:
+Measure the wall and the frames, arrange them by hand or with Auto fit, and take a printed hanging guide to the wall.
+Runs in the browser and as a desktop app for Windows, Linux and macOS. Written in Rust.
 
-| Tool | Page | What it does |
+[Download](../../releases/latest) · [Features](#features) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
+
+<img src="docs/screenshots/planner.png" alt="The layout planner: seven frames on a measured wall, a selected frame with its nail position, and the measuring tool showing 88.5 cm" width="100%">
+
+</div>
+
+## Features
+
+**Plan in four steps:** Wall → Pictures → Layout → Hang.
+
+- **Measured walls.** Set the wall size, add a photo of the real wall, and mark no-go zones such as windows, doors, sockets and furniture. You can also add guide lines and an upper limit.
+- **Real frame sizes.** Pick from standard photo and A-series sizes, type your own, or drop in a folder of pictures and give each one its size later.
+- **Auto fit.** Arranges the frames in grids, salon walls, rows, columns or clusters around obstacles, with even gaps. Press it again for the next arrangement.
+- **Fill areas.** Split a wall into areas, for example one each side of a window. Each area gets its own frames and its own fit. *Fit all* moves frames that don't fit into an area with room.
+- **Staircases.** Set the rise, run and number of steps, add up to three walls with left or right turns, and a handrail. Frames can follow the stair pitch, or you can place them freely and keep them clear of the steps and the rail.
+- **Measuring tool.** Drag between two points on the wall to measure. The ends snap to frames, zones and edges.
+- **Every nail position.** Enter one hook or a pair per frame. Every mark is measured from the corner you choose. On a stair that turns, each wall is measured from its own end, and the rulers follow.
+- **Printouts for the wall.**
+  - **Hanging guide:** a readiness check, a tool list, shared level lines, the hanging order, and one card per frame with its marks.
+  - **Install sheet:** every mark in one table.
+  - **Paper templates:** each frame at full size.
+- **Templates.** Five arrangements with measurements, scaled to your wall.
+- **Private.** Everything stays on your device: no account, no upload. Projects save as files, with several walls per project.
+
+## Screenshots
+
+| | |
+| --- | --- |
+| <img src="docs/screenshots/staircase.png" alt="Staircase with a left turn, two segments and a handrail; the ruler counts from the right end of each wall"> | <img src="docs/screenshots/hang-step.png" alt="The Hang step: layout check, printouts and the marks list"> |
+| **Staircase** with a left turn, two segments and a handrail. The ruler counts from the right end of each wall. | **Hang step:** the layout check, the printouts, and every mark in hanging order. |
+| <img src="docs/screenshots/hanging-guide.png" alt="Printed hanging guide: readiness, key numbers, wall drawing, tools and level lines"> | <img src="docs/screenshots/hanging-guide-cards.png" alt="Hanging guide frame cards with nail marks and checks"> |
+| **Hanging guide:** what to check and have at hand, where to measure from, and the hanging order. | **One card per frame:** hooks on the back, nail marks, and gaps to check once it hangs. |
+| <img src="docs/screenshots/install-sheet.png" alt="Install sheet for a left-turning staircase, measured from the bottom-right of each wall"> | <img src="docs/screenshots/templates.png" alt="The five arrangement templates with measurements"> |
+| **Install sheet:** every mark in one table. This stair turns left, so each wall is measured from its bottom-right corner. | **Templates:** dimensioned arrangements that open in the planner. |
+
+## Download
+
+Get the installer for your system from the [latest release](../../releases/latest).
+
+| System | File | Notes |
 | --- | --- | --- |
-| Layout planner | `/layout-planner` | Puts frames on a measured wall. You can drag them, lock them, use Auto fit, add a wall photo, and print the nail marks. |
-| Staircase | `/staircase` (also `/`) | Plans level frames up a staircase. It uses the rise and run, up to three wall segments and an optional handrail. |
-| Templates | `/templates` | Five arrangements with measurements, scaled to your wall. |
+| Windows 10 / 11 | `.msi` or `-setup.exe` | Not code-signed yet. SmartScreen may ask once: choose *More info* → *Run anyway*. |
+| Linux | `.deb`, `.rpm` or `.AppImage` | Ubuntu 22.04+, Debian 12+, Fedora 36+ and similar. For the AppImage, make it executable, then run it. |
+| macOS | build it yourself | `sh desktop/build-mac.sh` (see below). |
 
-## What lives in this folder
+## Build from source
+
+You need Rust with the WebAssembly target. No Node or npm is needed.
+
+```sh
+rustup target add wasm32-unknown-unknown
+sh build.sh                         # engine → WebAssembly, then every page → dist/
+cargo test -p geom                  # engine tests
+python3 -m http.server -d dist      # then open http://localhost:8000
+```
+
+Serve `dist/` from a web server. Opening the HTML files straight from disk doesn't work, because browsers won't load WebAssembly from a `file://` address.
+
+**Desktop app:**
+
+```sh
+sh desktop/build-mac.sh             # macOS: desktop/out/Picture Wall Planner.app and a .dmg
+```
+
+On Windows and Linux, install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), run `sh build.sh`, then `cargo tauri build` in `desktop/`. Release installers are built on GitHub; see [Releasing](docs/releasing.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+  geom["crates/geom<br/>engine"] --> site["crates/site<br/>page generator"]
+  geom --> wasm["crates/planner<br/>WebAssembly"]
+  site --> dist["dist/"]
+  wasm --> dist
+  dist --> browser["Browser"]
+  dist --> app["Desktop app<br/>(Tauri)"]
+```
+
+One Rust engine (`crates/geom`) does all the geometry, Auto fit and drawing. The page generator uses it to write every page in its first state. In the browser, the same engine runs as WebAssembly, and `static/app.js` just forwards events to it and applies the updates it sends back. The desktop app shows the same pages in a native window and adds a Save dialog, native menus and printing through the default browser. The engine and the generator use only the Rust standard library.
 
 | Path | What it is |
 | --- | --- |
-| [`crates/geom/`](crates/geom/) | The planner engine: geometry, Auto fit, and the SVG and HTML for every tool. |
-| [`crates/planner/`](crates/planner/) | A thin WebAssembly wrapper around `geom`, which the browser loads. |
-| [`crates/site/`](crates/site/) | The static site generator. It writes every page into `dist/`. |
-| [`content/`](content/) | The page text, in plain `.txt` files. See [docs/content.md](docs/content.md). |
-| [`static/`](static/) | `app.js`, `style.css` and fonts. These are copied into `dist/` as they are. |
-| [`prebuilt/planner.wasm`](prebuilt/) | The last engine build. It is used when the toolchain has no WebAssembly target. |
-| [`desktop/`](desktop/) | The macOS app. It is built with Tauri and shows the same pages in a native window. |
-| [`tools/imgcrop/`](tools/imgcrop/) | A small developer tool that crops a PNG. |
-| [`docs/`](docs/) | Architecture, building, decisions and standards. |
-| [`AGENTS.md`](AGENTS.md) | Rules for coding agents that work in this folder. |
+| [`crates/geom/`](crates/geom/) | The engine: plan model, Auto fit, staircase geometry, canvas, hanging guide and sheets |
+| [`crates/planner/`](crates/planner/) | Thin WebAssembly wrapper around the engine |
+| [`crates/site/`](crates/site/) | Static site generator that writes `dist/` |
+| [`content/`](content/) | Page titles and descriptions as plain text |
+| [`static/`](static/) | `app.js`, `style.css` and fonts |
+| [`desktop/`](desktop/) | The Tauri desktop app (its own Cargo workspace) |
+| [`prebuilt/planner.wasm`](prebuilt/) | Last engine build, used when no WebAssembly target is installed |
+| [`docs/`](docs/) | Architecture, building, releasing, decisions and standards |
 
-Build output (`dist/`, `target/`, `desktop/target/`, `desktop/out/`) and the local toolchain (`.toolchain/`) are not source files. The build makes them again.
+More detail: [Architecture](docs/architecture.md) · [Building](docs/building.md) · [Releasing](docs/releasing.md) · [Decisions](docs/decisions/) · [Code standard](docs/standards/code.md) · [Testing](docs/standards/testing.md)
 
-## Quick start
+## Contributing
 
-```sh
-sh build.sh                    # engine -> WebAssembly, then every page -> dist/
-cargo test -p geom             # engine tests
-sh desktop/build-mac.sh        # macOS app -> desktop/out/Picture Wall Planner.app + .dmg
-```
-
-To try the site, serve `dist/` with any static file server, for example `python3 -m http.server -d dist`.
-Opening the HTML files straight from disk does not work, because the browser will not load the WebAssembly file from a `file://` address.
-See [docs/building.md](docs/building.md) for the toolchain setup.
-
-## The most important documents
-
-- [Architecture](docs/architecture.md): how the engine, the generator, the page and the app fit together.
-- [Building](docs/building.md): the toolchain, the build scripts and where the output goes.
-- [Content format](docs/content.md): how to edit the page text.
-- [Decisions](docs/decisions/): why the project is built this way.
-- Standards: [clean room](docs/standards/clean-room.md), [code](docs/standards/code.md), [testing](docs/standards/testing.md).
-
-## How a change is made (short version)
-
-1. Change the engine in `crates/geom`. The page stays a thin bridge.
+1. Put changes to maths, geometry and drawing in `crates/geom`. `static/app.js` only forwards events.
 2. Run `cargo test -p geom` and `sh build.sh`, then check the page in a browser.
-3. If the change affects the app, run `sh desktop/build-mac.sh` and open the app.
-4. If the change alters how the project is built or structured, add a decision record in `docs/decisions/`.
+3. If you change how the project is built or structured, add a decision record in `docs/decisions/`.
 
-## Glossary
+[AGENTS.md](AGENTS.md) has the full rules, and they apply to people as well as coding agents.
 
-| Term | Meaning |
-| --- | --- |
-| Engine | `crates/geom`. It does all the maths and drawing. The generator and the WebAssembly module both use it. |
-| Tool id | The engine's name for a tool: `plan` or `tpl`. |
-| Update | One change the engine sends back to the page: new HTML for an element, a new input value, or an action. |
-| Datum | The bottom-left corner of the wall. Every position in the planner is measured from it. |
-| Keep-clear zone | An area such as a switch, a door or furniture that frames must not cover. |
-| Auto fit | Arranges every unlocked frame in one tidy layout. Press it again for the next option. |
-| Fill area | A part of the wall with its own frames and its own Auto fit, which fills it. A locked area keeps its frames in place. |
-| Segment | A fill area that covers part of a staircase flight. Segments are numbered from the end where the plan starts (bottom or top). |
-| Hooks | Where a frame hangs: none yet, one centred hook, or a mirrored pair. Set by "down from the top" and "in from each side". Only the position counts, not the hanger type. |
-| Climb coordinate | On a staircase, the distance along the stairs from where they start (`u`). |
+This planner was built from what a visitor can see of a reference site. No code, CSS or HTML was copied; see [docs/standards/clean-room.md](docs/standards/clean-room.md).

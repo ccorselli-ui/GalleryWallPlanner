@@ -190,7 +190,7 @@ fn exact_grid(pieces: &[Piece], cols: usize, gap: f64) -> Option<Layout> {
         return None;
     }
     let n = pieces.len();
-    if cols == 0 || cols > n || n % cols != 0 {
+    if cols == 0 || cols > n || !n.is_multiple_of(cols) {
         return None;
     }
     let rows = n / cols;
@@ -280,7 +280,7 @@ fn salon_layout(pieces: &[Piece], target_w: f64, gap: f64) -> Option<Layout> {
             if covered < need - 1e-6 {
                 continue;
             }
-            if best.map_or(true, |(by, bx)| top < by - 1e-6 || ((top - by).abs() < 1e-6 && x < bx)) {
+            if best.is_none_or(|(by, bx)| top < by - 1e-6 || ((top - by).abs() < 1e-6 && x < bx)) {
                 best = Some((top, x));
             }
         }
@@ -377,7 +377,7 @@ fn grown_salon(pieces: &[Piece], gap: f64, target_aspect: f64) -> Option<Layout>
                 }
                 let off = ((ax / a - (l + w / 2.0)).abs() / w) + ((ay / a - (b + h / 2.0)).abs() / h);
                 let cost = (w * h) / total_area * 0.35 + ((w / h) / target_aspect).ln().abs() * 0.8 + off * 2.5;
-                if best.map_or(true, |(c, _, _)| cost < c) {
+                if best.is_none_or(|(c, _, _)| cost < c) {
                     best = Some((cost, x, y));
                 }
             }
@@ -673,7 +673,7 @@ fn flow_layout(field: &Field, pieces: &[Piece], gap: f64, aspect_t: f64, name: &
             let (w, h) = (r - l, t - b);
             let asp = (w / h.max(0.1)).max(0.01);
             let cost = w * h * (1.0 + 0.6 * (asp / aspect_t).ln().powi(2)) + field.anchor_cost((l + r) / 2.0, (b + t) / 2.0, h) * 0.8;
-            if best.map_or(true, |bb| cost < bb.0) {
+            if best.is_none_or(|bb| cost < bb.0) {
                 best = Some((cost, x, y));
             }
         }
@@ -728,14 +728,14 @@ fn neighbour_pairs(items: &[(u32, f64, f64, f64, f64)], reach: f64) -> Vec<(usiz
             let vo = (a.2 + a.4).min(b.2 + b.4) - a.2.max(b.2);
             if vo >= 0.3 * a.4.min(b.4) {
                 let g = b.1 - (a.1 + a.3);
-                if g >= -0.01 && g <= reach && right.map_or(true, |r| g < r.1) {
+                if g >= -0.01 && g <= reach && right.is_none_or(|r| g < r.1) {
                     right = Some((j, g));
                 }
             }
             let ho = (a.1 + a.3).min(b.1 + b.3) - a.1.max(b.1);
             if ho >= 0.3 * a.3.min(b.3) {
                 let g = b.2 - (a.2 + a.4);
-                if g >= -0.01 && g <= reach && up.map_or(true, |u| g < u.1) {
+                if g >= -0.01 && g <= reach && up.is_none_or(|u| g < u.1) {
                     up = Some((j, g));
                 }
             }
@@ -900,9 +900,12 @@ fn placed_quality(field: &Field, v: &[(u32, f64, f64, f64, f64)], gap: f64, kind
     s + 0.08 * gap_cost(v, gap)
 }
 
+/// One frame's place: (id, x, y, w, h) in inches.
+pub type Placement = (u32, f64, f64, f64, f64);
+
 /// Refine the gaps and keep the result only if the arrangement as a whole
 /// scores better (layout score plus evenness of the gaps).
-fn even_out(field: &Field, placed: Vec<(u32, f64, f64, f64, f64)>, gap: f64, kind: &'static str) -> (Vec<(u32, f64, f64, f64, f64)>, bool) {
+fn even_out(field: &Field, placed: Vec<Placement>, gap: f64, kind: &'static str) -> (Vec<Placement>, bool) {
     let refined = refine_gaps(field, &placed, gap);
     let moved = refined.iter().zip(placed.iter()).any(|(a, b)| (a.1 - b.1).abs() > 0.05 || (a.2 - b.2).abs() > 0.05);
     if !moved {
@@ -1099,7 +1102,7 @@ impl Field {
             // every zone is kept clear by its own keep distance
             obstacles.push(z.keep());
             // inside a fill area the area itself sets the target, not the furniture
-            if opts.bounds.is_none() && z.kind.eq_ignore_ascii_case("Furniture") && furniture.map_or(true, |f| z.w > f.2) {
+            if opts.bounds.is_none() && z.kind.eq_ignore_ascii_case("Furniture") && furniture.is_none_or(|f| z.w > f.2) {
                 furniture = Some(z.r());
                 furn_clear = z.clear;
             }
@@ -1235,9 +1238,9 @@ impl Field {
             && r.0 + r.2 <= self.ww - m + 1e-6
             && r.1 + r.3 <= self.top() - m + 1e-6
             && !self.obstacles.iter().any(|o| overlap(r, *o))
-            && self.floor.as_ref().map_or(true, |fp| r.1 >= fp.min_bottom(r.0, r.0 + r.2) - 1e-6)
+            && self.floor.as_ref().is_none_or(|fp| r.1 >= fp.min_bottom(r.0, r.0 + r.2) - 1e-6)
             && self.under_limit(r)
-            && self.bounds.map_or(true, |b| r.0 >= b.0 - 1e-6 && r.1 >= b.1 - 1e-6 && r.0 + r.2 <= b.0 + b.2 + 1e-6 && r.1 + r.3 <= b.1 + b.3 + 1e-6)
+            && self.bounds.is_none_or(|b| r.0 >= b.0 - 1e-6 && r.1 >= b.1 - 1e-6 && r.0 + r.2 <= b.0 + b.2 + 1e-6 && r.1 + r.3 <= b.1 + b.3 + 1e-6)
     }
 
     /// The frame's top stays under the upper limit (the stair line only rises

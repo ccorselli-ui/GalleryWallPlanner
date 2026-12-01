@@ -1,6 +1,6 @@
 # 0005: The macOS app is Tauri around the built site
 
-- Status: Accepted
+- Status: Accepted, extended by 0008 (Windows and Linux)
 - Date: 2026-11-29
 
 ## Context

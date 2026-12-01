@@ -9,7 +9,7 @@ The engine runs in the browser, so every crate it pulls in makes the download bi
 
 ## Decision
 
-`geom`, `planner` and `site` use only the Rust standard library. Small needs are written in the project: a JSON reader for project files (`json.rs`), number formatting (`fmt.rs`) and the content parser (`content.rs`). `desktop/` and `tools/imgcrop/` are separate workspaces, so their dependencies (Tauri, `rfd`, `png`) never reach the website build.
+`geom`, `planner` and `site` use only the Rust standard library. Small needs are written in the project: a JSON reader for project files (`json.rs`), number formatting (`fmt.rs`) and the content parser (`content.rs`). `desktop/` is a separate workspace, so its dependencies (Tauri, `rfd`) never reach the website build. (A second one, `tools/imgcrop/`, was removed on 2026-12-01.)
 
 ## Consequences
 

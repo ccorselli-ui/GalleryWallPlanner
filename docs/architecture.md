@@ -11,7 +11,7 @@ flowchart LR
   planner --> wasm["dist/planner.wasm"]
   static["static/<br/>app.js, style.css, fonts"] --> dist
   dist --> browser["Browser"]
-  dist --> desktop["desktop/<br/>Tauri macOS app"]
+  dist --> desktop["desktop/<br/>Tauri desktop app<br/>macOS · Windows · Linux"]
 ```
 
 1. **At build time**, `crates/site` calls the engine to draw the first state of each tool. Every page arrives as finished HTML, so it renders before any script runs.
@@ -73,7 +73,7 @@ Units: inside the engine everything is in **inches**. Centimetres are converted 
 
 A Tauri 2 app shows `dist/` in a native window and opens `/layout-planner`. It adds:
 
-- a native macOS menu. Each menu item calls `window.__pwpMenu(id)` with ids such as `plan:<cmd>`, `ui:<x>`, `zoom:<x>` and `go:<path>`
+- a native menu (the app menu on macOS; File, Edit, Arrange, View, Window and Help on all three systems). Each menu item calls `window.__pwpMenu(id)` with ids such as `plan:<cmd>`, `ui:<x>`, `zoom:<x>` and `go:<path>`
 - a real Save dialog (`save_file`) and opening printable sheets in the default browser (`open_sheet`)
 - an `in-app` class on the page, which hides the web-only parts (page menu bar, links to pages outside the app)
 - a self-test that runs when `PWP_SELFTEST` names a report file

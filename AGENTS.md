@@ -12,7 +12,9 @@ Rules for coding agents (and people) working in this folder. These rules overrid
 - All maths, geometry, drawing and tool HTML belong in `crates/geom`. `static/app.js` only forwards events and applies updates. Do not add tool logic to it.
 - Page text goes in `content/*.txt`, not in Rust strings. The exceptions are the shell and the navigation in `crates/site/src/layout.rs`.
 - The desktop app (`desktop/`) adds only what a browser tab cannot do: native menus, a Save dialog, and opening sheets in the browser. Everything else comes from `dist/`.
-- `desktop/` and `tools/imgcrop/` are separate Cargo workspaces. Keep them out of the root workspace, so that the website build does not need Tauri.
+- `desktop/` is a separate Cargo workspace. Keep it out of the root workspace, so that the website build does not need Tauri.
+- The desktop app runs on macOS, Windows and Linux. Anything system-specific in `desktop/src/main.rs` needs a branch for each (see `open_in_browser`).
+- Releases are built by `.github/workflows/release.yml` on GitHub (Windows and Linux) and published by hand from a draft. See [docs/releasing.md](docs/releasing.md).
 
 ## Code
 

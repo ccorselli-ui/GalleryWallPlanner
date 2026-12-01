@@ -10,9 +10,10 @@ To change an earlier decision, add a new record that says which one it replaces,
 | [0002](0002-text-protocol-between-page-and-engine.md) | Page and engine talk in `key=value` lines and plain updates | Accepted |
 | [0003](0003-no-dependencies-in-the-website-crates.md) | The website crates have no dependencies | Accepted |
 | [0004](0004-content-in-plain-text-files.md) | Page text lives in plain `.txt` files | Accepted, narrowed by 0007 |
-| [0005](0005-macos-app-with-tauri.md) | The macOS app is Tauri around the built site | Accepted |
+| [0005](0005-macos-app-with-tauri.md) | The macOS app is Tauri around the built site | Accepted, extended by 0008 |
 | [0006](0006-project-local-toolchain.md) | The Rust toolchain lives inside the project | Accepted |
 | [0007](0007-app-without-guides.md) | The site is the app, without guides or idea pages | Accepted |
+| [0008](0008-windows-and-linux-releases-on-github.md) | Windows and Linux installers are built on GitHub | Accepted |
 
 ## Template
 
