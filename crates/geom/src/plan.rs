@@ -1587,6 +1587,16 @@ pub fn run(prm: &Params, out: &mut Out) {
             }
             "mclear" => {
                 sess.plan.measure = None;
+                sess.msg = "Measuring ended: drag frames to move them again.".into();
+            }
+            "tool" => {
+                // the page switched a canvas tool: say what dragging does now
+                sess.msg = match arg {
+                    "select" => "Selection box on: dragging, even on a frame, selects frames instead of moving them. Press S or Esc, or click the dashed-box button, to move frames again.",
+                    "measure" => "Measuring: drag from one point to another on the wall. Press M or Esc to move frames again.",
+                    _ => "Back to moving frames: drag a frame to move it.",
+                }
+                .into();
             }
             "ldown" => {
                 if let Ok(i) = arg.parse::<usize>() {

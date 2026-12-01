@@ -86,3 +86,12 @@ fn a_wall_tab_is_renamed_in_place() {
     let o = plan("cmd=wrename\narg=cancel");
     assert!(!o.get("lp-walltabs").contains("lp-wtname"), "Esc closes the field");
 }
+
+#[test]
+fn the_status_says_which_canvas_tool_is_on() {
+    plan("cmd=init\nscene=plan");
+    assert!(msg(&plan("cmd=tool\narg=select")).contains("Press S or Esc"));
+    assert!(msg(&plan("cmd=tool\narg=measure")).contains("Press M or Esc"));
+    assert!(msg(&plan("cmd=tool\narg=off")).starts_with("Back to moving frames"));
+    assert!(msg(&plan("cmd=mclear")).contains("move them again"));
+}

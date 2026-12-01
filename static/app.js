@@ -312,12 +312,15 @@
   function bindPlanner(root) {
     var dragging = false, box = null, selTool = false;
     var st = document.getElementById("lp-seltool");
+    // the engine says in the status bar which tool is on and how to leave it
     var setSelTool = function (on) {
+      if (on === selTool) return;
       selTool = on;
       if (st) st.setAttribute("aria-pressed", on ? "true" : "false");
       app.classList.toggle("seltool", on);
+      plan({ cmd: "tool", arg: on ? "select" : "off" });
     };
-    if (st) st.addEventListener("click", function () { setSelTool(!selTool); if (selTool) setMeasTool(false); });
+    if (st) st.addEventListener("click", function () { if (!selTool) setMeasTool(false); setSelTool(!selTool); });
     // measuring tool: the engine snaps the ends and draws the line
     var measTool = false, measDrag = false;
     var mt = document.getElementById("lp-meastool");
@@ -326,7 +329,7 @@
       measTool = on;
       if (mt) mt.setAttribute("aria-pressed", on ? "true" : "false");
       app.classList.toggle("meastool", on);
-      if (on) setSelTool(false); else plan({ cmd: "mclear" });
+      if (on) { setSelTool(false); plan({ cmd: "tool", arg: "measure" }); } else plan({ cmd: "mclear" });
     };
     if (mt) mt.addEventListener("click", function () { setMeasTool(!measTool); });
 
@@ -593,7 +596,7 @@
       if ((e.ctrlKey || e.metaKey) && (k === "y" || k === "Y")) { e.preventDefault(); plan({ cmd: "redo" }); return; }
       if ((e.ctrlKey || e.metaKey) && (k === "a" || k === "A")) { e.preventDefault(); plan({ cmd: "selall" }); return; }
       if ((e.ctrlKey || e.metaKey) && (k === "g" || k === "G")) { e.preventDefault(); plan({ cmd: e.shiftKey ? "ungroup" : "group" }); return; }
-      if (k === "Escape") { if (measTool) setMeasTool(false); else plan({ cmd: "selnone" }); return; }
+      if (k === "Escape") { if (measTool) setMeasTool(false); else if (selTool) setSelTool(false); else plan({ cmd: "selnone" }); return; }
       if (/^[1-4]$/.test(k) && !e.ctrlKey && !e.metaKey && !e.altKey) { setStep(k, true); return; }
       if ((k === "+" || k === "=") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setZoom(zoom * 1.25); return; }
       if ((k === "-" || k === "_") && !e.ctrlKey && !e.metaKey) { e.preventDefault(); setZoom(zoom / 1.25); return; }
@@ -605,7 +608,7 @@
       else if (k === "d" || k === "D") plan({ cmd: "dup" });
       else if (k === "l" || k === "L") plan({ cmd: "lock" });
       else if (k === "f" || k === "F") plan(fitOpts());
-      else if (k === "s" || k === "S") { setSelTool(!selTool); if (selTool) setMeasTool(false); }
+      else if (k === "s" || k === "S") { if (!selTool) setMeasTool(false); setSelTool(!selTool); }
       else if (k === "m" || k === "M") setMeasTool(!measTool);
       else if (k === "?") { var dlg = document.getElementById("kbd"); if (dlg && dlg.showModal) dlg.showModal(); }
     });
