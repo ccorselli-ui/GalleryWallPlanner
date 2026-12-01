@@ -9,7 +9,7 @@
 Measure the wall and the frames, arrange them by hand or with Auto fit, and take a printed hanging guide to the wall.
 Runs in the browser and as a desktop app for Windows, Linux and macOS. Written in Rust.
 
-[Download](../../releases/latest) · [Features](#features) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
+[Download](../../releases/latest) · [Features](#features) · [Screenshots](#screenshots) · [Build from source](#build-from-source) · [License](#license)
 
 <img src="docs/screenshots/planner.png" alt="The layout planner: seven frames on a measured wall, a selected frame with its nail position, and the measuring tool showing 88.5 cm" width="100%">
 
@@ -111,3 +111,8 @@ More detail: [Architecture](docs/architecture.md) · [Building](docs/building.md
 [AGENTS.md](AGENTS.md) has the full rules, and they apply to people as well as coding agents.
 
 This planner was built from what a visitor can see of a reference site. No code, CSS or HTML was copied; see [docs/standards/clean-room.md](docs/standards/clean-room.md).
+
+## License
+
+Picture Wall Planner is free software under the [GNU Affero General Public License v3.0](LICENSE).
+You may use, study, change and share it. If you distribute it, or run a changed version as a service others use over a network, you must make the source code of your version available under the same license.
