@@ -367,7 +367,7 @@ fn areas_resize_by_their_handles_and_neighbours_follow() {
 /// `extra` more 30 x 40 cm frames shared out over them.
 fn side_by_side(n: u32, keep: &str, extra: usize) {
     plan("cmd=init\nscene=plan");
-    plan("cmd=newplan");
+    plan("cmd=newplan\nsure=1");
     for _ in 0..extra {
         plan("cmd=addcustom\nw=30\nh=40\nn=1");
     }

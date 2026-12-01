@@ -265,6 +265,9 @@ struct Session {
     active: usize,
     /// undo and redo history of every wall in the project
     stacks: Vec<(Vec<String>, Vec<String>)>,
+    /// a step that throws work away and waits for a second press to go ahead
+    /// ("wdel:2", "newplan"); any other command cancels it
+    armed: String,
 }
 
 thread_local! {
@@ -1119,7 +1122,11 @@ impl Session {
                 "<span class=\"wt{}\"><button type=\"button\" role=\"tab\" aria-selected=\"{on}\" data-cmd=\"wsel\" data-arg=\"{i}\">{}</button>{}</span>",
                 if on { " on" } else { "" },
                 crate::esc(&label),
-                if names.len() > 1 { format!("<button type=\"button\" class=\"wt-x\" data-cmd=\"wdel\" data-arg=\"{i}\" aria-label=\"Remove {}\" title=\"Remove this wall\">×</button>", crate::esc(&label)) } else { String::new() }
+                match (names.len() > 1, self.armed == format!("wdel:{i}")) {
+                    (false, _) => String::new(),
+                    (true, false) => format!("<button type=\"button\" class=\"wt-x\" data-cmd=\"wdel\" data-arg=\"{i}\" aria-label=\"Remove {}\" title=\"Remove this wall\">×</button>", crate::esc(&label)),
+                    (true, true) => format!("<button type=\"button\" class=\"wt-x armed\" data-cmd=\"wdel\" data-arg=\"{i}\" aria-label=\"Confirm: remove {}\" title=\"Click to remove this wall\">Remove?</button>", crate::esc(&label)),
+                }
             );
         }
         o.push_str("<button type=\"button\" class=\"wt-add\" data-cmd=\"wadd\" title=\"Add another wall to this project\">+ Wall</button></div>");
@@ -1135,7 +1142,7 @@ fn session_for(scene: &str) -> Session {
     let plan = if scene == "stair" { Plan::default_stair() } else { Plan::default_plan() };
     let mut plan = plan;
     plan.name = if scene == "stair" { "Staircase".into() } else { "Wall 1".into() };
-    Session { plan, undo: vec![], redo: vec![], msg: String::new(), drag: None, zdrag: None, ldrag: None, adrag: None, moved: false, af_next: 0, af_sig: String::new(), walls: vec![], active: 0, stacks: vec![] }
+    Session { plan, undo: vec![], redo: vec![], msg: String::new(), drag: None, zdrag: None, ldrag: None, adrag: None, moved: false, af_next: 0, af_sig: String::new(), walls: vec![], active: 0, stacks: vec![], armed: String::new() }
 }
 
 /// The first, static state of the planner for the site generator.
@@ -1276,6 +1283,9 @@ pub fn run(prm: &Params, out: &mut Out) {
         if cmd != "move" {
             sess.plan.hints.clear();
         }
+        // a pending "press again to confirm" survives only redraws of the window
+        let armed = if cmd == "resize" { sess.armed.clone() } else { std::mem::take(&mut sess.armed) };
+        let confirmed = |key: &str| armed == key || prm.s("sure") == "1";
         match cmd {
             "init" => {
                 if prm.s("scene") == "stair" && sess.plan.stair.is_none() {
@@ -2016,6 +2026,10 @@ pub fn run(prm: &Params, out: &mut Out) {
                     sess.msg = "Enter a width and a height first.".into();
                 }
             }
+            "newplan" if !confirmed("newplan") => {
+                sess.armed = "newplan".into();
+                sess.msg = "Press New plan again to replace this plan with an empty one. Export the project first if you want to keep it; anything else cancels.".into();
+            }
             "newplan" => {
                 // start again on this page (the other page keeps its own plan)
                 let scene = if sess.plan.stair.is_some() { "stair" } else { "plan" };
@@ -2054,6 +2068,24 @@ pub fn run(prm: &Params, out: &mut Out) {
                         write_wall_values(&sess.plan, out);
                         with_sel = true;
                         sess.msg = format!("Now planning {}.", sess.plan.name);
+                    }
+                }
+            }
+            "wdel" if !confirmed(&format!("wdel:{arg}")) => {
+                // removing a wall cannot be undone: the first press asks
+                if let Ok(i) = arg.parse::<usize>() {
+                    if sess.walls.len() > 1 && i < sess.walls.len() {
+                        sess.sync();
+                        let w = &sess.walls[i];
+                        let name = if w.name.trim().is_empty() { format!("Wall {}", i + 1) } else { w.name.clone() };
+                        let n = w.frames.len();
+                        sess.armed = format!("wdel:{i}");
+                        let what = match n {
+                            0 => name,
+                            1 => format!("{name} and its frame"),
+                            _ => format!("{name} and its {n} frames"),
+                        };
+                        sess.msg = format!("Press Remove? on the tab again to remove {what} from the project. This cannot be undone; anything else cancels.");
                     }
                 }
             }

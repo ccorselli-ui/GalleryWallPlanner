@@ -619,8 +619,6 @@
       var cmd = b.getAttribute("data-cmd");
       var arg = b.getAttribute("data-arg") || "";
       if (cmd === "addcustom") return plan({ cmd: cmd, w: val("lp-cw"), h: val("lp-ch"), n: val("lp-qty") || "1" });
-      if (cmd === "wdel" && !window.confirm("Remove this wall and its frames from the project?")) return;
-      if (cmd === "newplan" && !window.confirm("Start a new plan on this page? The current one is replaced (export it first if you want to keep it).")) return;
       if (cmd === "addzone") return plan({ cmd: cmd, arg: val("lp-zkind"), w: val("lp-zw"), h: val("lp-zh"), c: val("lp-zc") });
       if (cmd === "autofit") { var fo = fitOpts(); if (b.hasAttribute("data-only")) fo.only = "1"; return plan(fo); }
       if (cmd === "segments") return plan({ cmd: cmd, start: val("ar-start"), n: val("ar-n"), edges: val("ar-edges"), edge: val("ar-edge") });

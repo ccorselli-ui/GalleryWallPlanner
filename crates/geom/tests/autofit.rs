@@ -298,8 +298,17 @@ fn snapping_list_editing_quantity_projects_photo_and_options() {
     let data = file.split('\x1d').nth(1).unwrap().to_string();
     let o = plan(&format!("cmd=import\ndata={data}"));
     assert!(msg(&o).contains("2 walls"), "{}", msg(&o));
+    // removing a wall asks first: the tab's × turns into Remove?, anything else cancels
     let o = plan("cmd=wdel\narg=1");
-    assert!(!o.get("lp-walltabs").contains("Hallway"));
+    assert!(o.get("lp-walltabs").contains("Hallway") && o.get("lp-walltabs").contains("Remove?"), "first press only asks");
+    assert!(msg(&o).contains("cannot be undone"), "{}", msg(&o));
+    let o = plan("cmd=resize");
+    assert!(o.get("lp-walltabs").contains("Remove?"), "a window redraw keeps the question");
+    let o = plan("cmd=selnone");
+    assert!(!o.get("lp-walltabs").contains("Remove?"), "another action cancels");
+    plan("cmd=wdel\narg=1");
+    let o = plan("cmd=wdel\narg=1");
+    assert!(!o.get("lp-walltabs").contains("Hallway"), "second press removes it");
     // photo: fit to the wall, then scale with a known distance
     plan("cmd=photo\ndata=data:image/png;base64,AAAA\naspect=2");
     let o = plan("cmd=photoscale\nx0=100\ny0=100\nx1=200\ny1=100\nd=50");

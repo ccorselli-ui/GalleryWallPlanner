@@ -25,7 +25,7 @@ fn svg_of(x: f64, y: f64) -> (f64, f64) {
 #[test]
 fn measuring_snaps_to_the_wall_corners_and_reports_the_distance() {
     plan("cmd=init\nscene=plan");
-    plan("cmd=newplan");
+    plan("cmd=newplan\nsure=1");
     // drag from near the bottom-left corner to near the bottom-right corner
     let (x0, y0) = svg_of(0.3, 0.2);
     let (x1, y1) = svg_of(240.0 / 2.54 - 0.3, 0.3);
@@ -60,4 +60,15 @@ fn areas_are_defined_with_the_wall_and_fitted_in_the_layout() {
     assert!(!def.contains("data-cmd=\"areafit\""), "no fitting in the wall step");
     assert!(fit.contains("data-cmd=\"areafit\"") && fit.contains("data-af=\"style\""), "fitting: style and Fit");
     assert!(!fit.contains("data-af=\"x\""), "no geometry in the layout step");
+}
+
+#[test]
+fn new_plan_asks_before_it_throws_the_plan_away() {
+    plan("cmd=init\nscene=plan");
+    let before = plan("cmd=resize").get("lp-frames").to_string();
+    let o = plan("cmd=newplan");
+    assert!(msg(&o).contains("Press New plan again"), "{}", msg(&o));
+    assert_eq!(o.get("lp-frames"), before, "nothing replaced yet");
+    let o = plan("cmd=newplan");
+    assert_eq!(msg(&o), "New plan started.");
 }
