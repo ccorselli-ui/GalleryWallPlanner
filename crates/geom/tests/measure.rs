@@ -72,3 +72,17 @@ fn new_plan_asks_before_it_throws_the_plan_away() {
     let o = plan("cmd=newplan");
     assert_eq!(msg(&o), "New plan started.");
 }
+
+#[test]
+fn a_wall_tab_is_renamed_in_place() {
+    plan("cmd=init\nscene=plan");
+    let o = plan("cmd=wrename");
+    assert!(o.get("lp-walltabs").contains("id=\"lp-wtname\""), "the tab turns into a name field");
+    assert!(plan("cmd=resize").get("lp-walltabs").contains("lp-wtname"), "a window redraw keeps it open");
+    let o = plan("cmd=wname\nvalue=Hallway");
+    assert!(!o.get("lp-walltabs").contains("lp-wtname") && o.get("lp-walltabs").contains("Hallway"), "the new name shows on the tab");
+    assert_eq!(o.get("=lp-wname"), "Hallway", "the Wall name field follows");
+    plan("cmd=wrename");
+    let o = plan("cmd=wrename\narg=cancel");
+    assert!(!o.get("lp-walltabs").contains("lp-wtname"), "Esc closes the field");
+}

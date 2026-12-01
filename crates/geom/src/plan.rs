@@ -268,6 +268,8 @@ struct Session {
     /// a step that throws work away and waits for a second press to go ahead
     /// ("wdel:2", "newplan"); any other command cancels it
     armed: String,
+    /// the active wall's tab shows a text field to rename it (double-click)
+    renaming: bool,
 }
 
 thread_local! {
@@ -1117,9 +1119,18 @@ impl Session {
         for (i, n) in names.iter().enumerate() {
             let on = i == self.active || self.walls.len() < 2;
             let label = if n.trim().is_empty() { format!("Wall {}", i + 1) } else { n.clone() };
+            if on && self.renaming {
+                let _ = write!(
+                    o,
+                    "<span class=\"wt on\"><input class=\"wt-in\" id=\"lp-wtname\" value=\"{}\" maxlength=\"40\" aria-label=\"Wall name\" placeholder=\"Wall {}\" data-autofocus></span>",
+                    crate::esc(n),
+                    i + 1
+                );
+                continue;
+            }
             let _ = write!(
                 o,
-                "<span class=\"wt{}\"><button type=\"button\" role=\"tab\" aria-selected=\"{on}\" data-cmd=\"wsel\" data-arg=\"{i}\">{}</button>{}</span>",
+                "<span class=\"wt{}\"><button type=\"button\" role=\"tab\" aria-selected=\"{on}\" data-cmd=\"wsel\" data-arg=\"{i}\" title=\"Double-click to rename\">{}</button>{}</span>",
                 if on { " on" } else { "" },
                 crate::esc(&label),
                 match (names.len() > 1, self.armed == format!("wdel:{i}")) {
@@ -1142,7 +1153,7 @@ fn session_for(scene: &str) -> Session {
     let plan = if scene == "stair" { Plan::default_stair() } else { Plan::default_plan() };
     let mut plan = plan;
     plan.name = if scene == "stair" { "Staircase".into() } else { "Wall 1".into() };
-    Session { plan, undo: vec![], redo: vec![], msg: String::new(), drag: None, zdrag: None, ldrag: None, adrag: None, moved: false, af_next: 0, af_sig: String::new(), walls: vec![], active: 0, stacks: vec![], armed: String::new() }
+    Session { plan, undo: vec![], redo: vec![], msg: String::new(), drag: None, zdrag: None, ldrag: None, adrag: None, moved: false, af_next: 0, af_sig: String::new(), walls: vec![], active: 0, stacks: vec![], armed: String::new(), renaming: false }
 }
 
 /// The first, static state of the planner for the site generator.
@@ -1286,6 +1297,10 @@ pub fn run(prm: &Params, out: &mut Out) {
         // a pending "press again to confirm" survives only redraws of the window
         let armed = if cmd == "resize" { sess.armed.clone() } else { std::mem::take(&mut sess.armed) };
         let confirmed = |key: &str| armed == key || prm.s("sure") == "1";
+        // the rename field on a tab also stays only through window redraws
+        if cmd != "resize" && cmd != "wrename" {
+            sess.renaming = false;
+        }
         match cmd {
             "init" => {
                 if prm.s("scene") == "stair" && sess.plan.stair.is_none() {
@@ -2125,8 +2140,18 @@ pub fn run(prm: &Params, out: &mut Out) {
                 }
             }
             "wname" => {
-                sess.plan.name = prm.s("value").trim().chars().take(40).collect();
-                record = true;
+                let name: String = prm.s("value").trim().chars().take(40).collect();
+                if name != sess.plan.name {
+                    sess.plan.name = name;
+                    record = true;
+                }
+                out.value("lp-wname", &sess.plan.name);
+            }
+            "wrename" => {
+                // double-click on a tab: rename the active wall in place
+                sess.renaming = arg != "cancel";
+                redraw = false;
+                out.html("lp-walltabs", &sess.tabs_html());
             }
             "fedit" => {
                 // edit a picture straight from the list

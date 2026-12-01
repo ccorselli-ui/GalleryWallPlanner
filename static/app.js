@@ -142,6 +142,9 @@
         if (node) node.innerHTML = v;
       }
     }
+    // a field the engine just opened for typing (renaming a wall tab)
+    var af = document.querySelector("[data-autofocus]");
+    if (af) { af.removeAttribute("data-autofocus"); af.focus(); if (af.select) af.select(); }
   }
 
   // in the Mac app (Tauri) files go through the native Save box and printable
@@ -639,11 +642,27 @@
       if (cmd === "save") flash(b, "Saved");
     });
 
+    // wall tabs: double-click to rename; Enter or clicking away keeps the name, Esc the old one.
+    // The first click redraws the tabs, so the click count is used, not "dblclick".
+    app.addEventListener("click", function (e) {
+      if (e.detail === 2 && e.target.closest('.wt [data-cmd="wsel"]')) plan({ cmd: "wrename" });
+    });
+    app.addEventListener("keydown", function (e) {
+      var t = e.target;
+      if (t.id !== "lp-wtname") return;
+      if (e.key === "Escape") { t.value = t.defaultValue; t.blur(); }
+      else if (e.key === "Enter") t.blur();
+    });
+    app.addEventListener("focusout", function (e) {
+      if (e.target.id === "lp-wtname") plan({ cmd: "wname", value: e.target.value });
+    });
+
     app.addEventListener("change", function (e) {
       var t = e.target;
       if (t.id === "lp-std") { if (t.value) plan({ cmd: "addstd", arg: t.value, n: val("lp-qty") || "1" }); t.value = ""; return; }
       if (t.hasAttribute("data-fid")) return plan({ cmd: "fedit", arg: t.getAttribute("data-fid"), name: t.getAttribute("data-ff"), value: t.value });
       if (t.id === "lp-wname") return plan({ cmd: "wname", value: t.value });
+      if (t.id === "lp-wtname") return;
       if (t.id === "lp-phx" || t.id === "lp-phy") return plan({ cmd: "photopos", x: val("lp-phx"), y: val("lp-phy") });
       if (t.id === "lp-ww" || t.id === "lp-wh" || t.id === "lp-unit") return plan({ cmd: "wall", ww: val("lp-ww"), wh: val("lp-wh"), unit: val("lp-unit") });
       if (t.id === "lp-grid") return plan({ cmd: "grid", arg: t.checked ? "1" : "0" });
