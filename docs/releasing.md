@@ -19,6 +19,10 @@ The installers for Windows, Linux and macOS are built by GitHub Actions ([decisi
 
 The workflow can also be started by hand from the Actions tab ("Run workflow"), for all systems or only `windows-linux` or `macos`. It then uses the version from `desktop/tauri.conf.json` and adds the files to that version's draft.
 
+## The build tool is pinned
+
+The workflow runs a fixed version of the Tauri CLI (`tauriScript` in `release.yml`), not "the newest 2.x". On 2026-12-01 the newest one (2.13.0) broke the Linux packages: it downloads a GStreamer plugin whose checksum no longer matched. Raise the pinned version on purpose, after checking its changelog, and keep its minor version close to the `tauri` crate in `desktop/Cargo.lock`.
+
 ## What the release contains
 
 | System | Files | Notes |

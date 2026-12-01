@@ -32,7 +32,7 @@ jobs:
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -63,11 +63,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: desktop
+          # pinned: CLI 2.13.0 downloads a GStreamer plugin for Linux packages whose
+          # checksum fails upstream, and an unpinned CLI can change between two builds
+          tauriScript: npx --yes @tauri-apps/cli@2.12.6
           # the app version from desktop/tauri.conf.json; push the matching tag
           tagName: v__VERSION__
           releaseName: Picture Wall Planner __VERSION__
           releaseBody: |
-            Picture Wall Planner __VERSION__ for Windows and Linux.
+            Picture Wall Planner __VERSION__ for Windows, Linux and macOS.
 
             **Windows:** run the `.msi`, or the `-setup.exe`. The app uses Microsoft Edge WebView2, which Windows 10 and 11 already have; the installer fetches it if it is missing.
             **Linux:** install the `.deb` (Debian, Ubuntu) or the `.rpm` (Fedora, openSUSE), or make the `.AppImage` executable and run it.
@@ -82,7 +85,7 @@ jobs:
     name: macOS (universal)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -106,6 +109,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: desktop
+          # pinned: CLI 2.13.0 downloads a GStreamer plugin for Linux packages whose
+          # checksum fails upstream, and an unpinned CLI can change between two builds
+          tauriScript: npx --yes @tauri-apps/cli@2.12.6
           args: --target universal-apple-darwin --bundles dmg
           tagName: v__VERSION__
           releaseName: Picture Wall Planner __VERSION__
